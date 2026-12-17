@@ -1338,21 +1338,60 @@ function restPointer() {
   clearTimeout(pointerTimer);
   pointerTimer = setTimeout(clearOverlay, 900);
 }
-async function openProgram(name) {
-  if (process.platform === "win32" && name === "chrome") {
-    await new Promise((ok, fail) => {
-      const child = require("node:child_process").spawn(rose.chrome(), [], {
-        detached: true,
-        stdio: "ignore",
-      });
-      child.once("error", fail);
-      child.once("spawn", () => {
-        child.unref();
-        ok();
-      });
+function spawnDetached(file, args = []) {
+  return new Promise((resolve, reject) => {
+    const child = require("node:child_process").spawn(file, args, {
+      detached: true,
+      stdio: "ignore",
     });
-    return;
+    child.once("error", reject);
+    child.once("spawn", () => {
+      child.unref();
+      resolve();
+    });
+  });
+}
+async function openExternalTarget(name, target) {
+  try {
+    await shell.openExternal(target);
+  } catch (error) {
+    if (!/0x483|No application is associated/i.test(error?.message || ""))
+      throw error;
+    const localFiles = {
+      music: process.env.APPDATA && path.join(process.env.APPDATA, "Spotify", "Spotify.exe"),
+      spotify: process.env.APPDATA && path.join(process.env.APPDATA, "Spotify", "Spotify.exe"),
+      slack: process.env.LOCALAPPDATA && path.join(process.env.LOCALAPPDATA, "slack", "slack.exe"),
+    };
+    const localExe = localFiles[name];
+    if (localExe && fs.existsSync(localExe)) return spawnDetached(localExe);
+    const webFallbacks = {
+      browser: "https://www.google.com",
+      music: "https://open.spotify.com",
+      spotify: "https://open.spotify.com",
+    };
+    const url = webFallbacks[name];
+    if (url) {
+      try {
+        return await spawnDetached(rose.chrome(), ["--new-tab", url]);
+      } catch {
+        // Fall through to the readable error message if Chrome isn't available.
+      }
+    }
+    const labels = {
+      calendar: "No Calendar app is set up in Windows.",
+      mail: "No default email app is set in Windows Settings -> Default apps.",
+      camera: "Windows Camera app isn't available on this PC.",
+      music: "Spotify isn't installed on this PC.",
+      spotify: "Spotify isn't installed on this PC.",
+      slack: "Slack isn't installed on this PC.",
+      browser: "No default web browser is set in Windows Settings -> Default apps.",
+    };
+    throw Error(labels[name] || "No Windows app is associated with " + name + ".");
   }
+}
+async function openProgram(name) {
+  if (process.platform === "win32" && name === "chrome")
+    return spawnDetached(rose.chrome());
   if (folders.includes(name)) {
     const error = await shell.openPath(app.getPath(name));
     if (error) throw Error("Could not open the " + name + " folder.");
@@ -1363,19 +1402,8 @@ async function openProgram(name) {
     return openWindowsApp(name);
   const target = programs[name][mac ? 0 : 1];
   if (mac) await promisify(execFile)("/usr/bin/open", ["-a", target]);
-  else if (target.endsWith(".exe"))
-    await new Promise((resolve, reject) => {
-      const child = require("node:child_process").spawn(target, [], {
-        detached: true,
-        stdio: "ignore",
-      });
-      child.once("error", reject);
-      child.once("spawn", () => {
-        child.unref();
-        resolve();
-      });
-    });
-  else await shell.openExternal(target);
+  else if (target.endsWith(".exe")) await spawnDetached(target);
+  else await openExternalTarget(name, target);
 }
 // What the bar says while something happens. Never the words being typed.
 function doing({ action, text }) {
