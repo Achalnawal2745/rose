@@ -1,1 +1,20 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48"><defs><linearGradient id="l" x2=".8" y2="1"><stop stop-color="#9cfff4"/><stop offset=".5" stop-color="#69caff"/><stop offset="1" stop-color="#ad83ff"/></linearGradient></defs><path d="M4 41 21 6Q24 0 27 6L44 41 25 31 17 35 24 18 14 36Z" fill="url(#l)"/><circle cx="24" cy="40" r="3" fill="#88eeff"/></svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48">
+  <defs>
+    <linearGradient id="rose-g" gradientUnits="userSpaceOnUse" x1="8" y1="7" x2="40" y2="42">
+      <stop offset="0" stop-color="#fecdd3" />
+      <stop offset="0.48" stop-color="#fb7185" />
+      <stop offset="1" stop-color="#e11d48" />
+    </linearGradient>
+  </defs>
+  <g fill="none" stroke="url(#rose-g)" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round">
+    <!-- Outer rose blossom cup + side petals -->
+    <path d="M24 41.5C13.5 39.5 8.5 31.5 9.5 21c.6-6 4.8-10.5 10.5-11.5" />
+    <path d="M24 41.5C34.5 39.5 39.5 31.5 38.5 21c-.6-6-4.8-10.5-10.5-11.5" />
+    <!-- Top scalloped rose petals -->
+    <path d="M13 13c3.5-4.5 7.5-6 11-6s7.5 1.5 11 6" />
+    <!-- Clean inner rose bowl (no crossing lines) -->
+    <path d="M15 24c0 6.2 4 10.8 9 10.8s9-4.6 9-10.8" />
+    <!-- Centered spiral bud -->
+    <path d="M24 13.5c-4.5 0-7.5 3-7 7 .4 3.5 3.4 6 7 5.8 3.2-.2 5.4-2.8 4.8-5.8-.5-2.6-3-4-5.2-3.2-1.8.6-2.6 2.6-1.4 4.2.8 1 2.2 1 2.8 0" />
+  </g>
+</svg>

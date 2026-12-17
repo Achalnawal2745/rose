@@ -1,1 +1,26 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024"><defs><linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#1d2438"/><stop offset="1" stop-color="#0a0c14"/></linearGradient><linearGradient id="m" x1=".1" y1="0" x2=".9" y2="1"><stop offset="0" stop-color="#9cfff4"/><stop offset=".5" stop-color="#69caff"/><stop offset="1" stop-color="#ad83ff"/></linearGradient><radialGradient id="glow" cx=".5" cy=".42" r=".55"><stop offset="0" stop-color="#5fb8ff" stop-opacity=".28"/><stop offset="1" stop-color="#5fb8ff" stop-opacity="0"/></radialGradient></defs><rect width="1024" height="1024" rx="228" fill="url(#bg)"/><rect width="1024" height="1024" rx="228" fill="url(#glow)"/><g transform="translate(512 520) scale(13) translate(-24 -23)"><path d="M4 41 21 6Q24 0 27 6L44 41 25 31 17 35 24 18 14 36Z" fill="url(#m)"/><circle cx="24" cy="40" r="3" fill="#88eeff"/></g></svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#22101a" />
+      <stop offset="1" stop-color="#0b060a" />
+    </linearGradient>
+    <radialGradient id="glow" cx=".5" cy=".46" r=".52">
+      <stop offset="0" stop-color="#fb7185" stop-opacity=".30" />
+      <stop offset="1" stop-color="#fb7185" stop-opacity="0" />
+    </radialGradient>
+    <linearGradient id="rose-g" gradientUnits="userSpaceOnUse" x1="8" y1="7" x2="40" y2="42">
+      <stop offset="0" stop-color="#fecdd3" />
+      <stop offset="0.48" stop-color="#fb7185" />
+      <stop offset="1" stop-color="#e11d48" />
+    </linearGradient>
+  </defs>
+  <rect width="1024" height="1024" rx="228" fill="url(#bg)" />
+  <rect width="1024" height="1024" rx="228" fill="url(#glow)" />
+  <g transform="translate(512 518) scale(16.2) translate(-24 -24)" fill="none" stroke="url(#rose-g)" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M24 41.5C13.5 39.5 8.5 31.5 9.5 21c.6-6 4.8-10.5 10.5-11.5" />
+    <path d="M24 41.5C34.5 39.5 39.5 31.5 38.5 21c-.6-6-4.8-10.5-10.5-11.5" />
+    <path d="M13 13c3.5-4.5 7.5-6 11-6s7.5 1.5 11 6" />
+    <path d="M15 24c0 6.2 4 10.8 9 10.8s9-4.6 9-10.8" />
+    <path d="M24 13.5c-4.5 0-7.5 3-7 7 .4 3.5 3.4 6 7 5.8 3.2-.2 5.4-2.8 4.8-5.8-.5-2.6-3-4-5.2-3.2-1.8.6-2.6 2.6-1.4 4.2.8 1 2.2 1 2.8 0" />
+  </g>
+</svg>
