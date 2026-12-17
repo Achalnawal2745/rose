@@ -6,93 +6,92 @@
 
 **Bolo. Rose kar dega.**
 
-Control your desktop in **Hindi, English or Hinglish**. Ask Rose to open an app, type a note or scroll through a page while you keep your hands free.
+Hands-free desktop voice & screen assistant for **Windows and macOS** in **Hindi, English, and Hinglish**. Ask Rose to open apps, search, click buttons, type notes, scroll, or run multi-step workflows — while keeping your own mouse free.
 
-[![Download for Windows](https://img.shields.io/badge/Download-Windows-2563eb?style=for-the-badge&logo=windows&logoColor=white)](https://github.com/AryaBandhu/rose/releases/latest/download/Rose-Windows-Setup.exe)
-[![Mac releases](https://img.shields.io/badge/Releases-Mac%20(Apple%20silicon)-111111?style=for-the-badge&logo=apple&logoColor=white)](https://github.com/AryaBandhu/rose/releases/latest)
+[![Windows Builds](https://img.shields.io/badge/Download-Windows%20Builds-e11d48?style=for-the-badge&logo=windows&logoColor=white)](https://github.com/Achalnawal2745/rosee/actions/workflows/build.yml)
+[![Releases](https://img.shields.io/badge/GitHub-Releases-111111?style=for-the-badge&logo=github&logoColor=white)](https://github.com/Achalnawal2745/rosee/releases)
 
-<img src="media/hero.png" alt="Rose dashboard, floating bar and status cards" />
+<img src="media/hero.png" alt="Rose dashboard, floating bar and custom pointer" />
 
 </div>
 
-## Download
+## Download (Windows & macOS)
 
-| Platform | File | Notes |
-| --- | --- | --- |
-| **Windows 10/11** (64-bit) | [Rose-Windows-Setup.exe](https://github.com/AryaBandhu/rose/releases/latest/download/Rose-Windows-Setup.exe) | Installer. Adds Rose to the Start menu. |
-| **Windows** (portable) | [Rose-Windows-Portable.zip](https://github.com/AryaBandhu/rose/releases/latest/download/Rose-Windows-Portable.zip) | Unzip anywhere and run `Rose.exe`. No install. |
-| **macOS** (Apple silicon M1–M4) | [Check Mac availability](https://github.com/AryaBandhu/rose/releases/latest) | Look for `Rose-Mac-AppleSilicon.dmg` under Assets. |
+- **Latest automatic test builds (on every push to `main`):** Go to [**Actions -> Build Windows Test Build**](https://github.com/Achalnawal2745/rosee/actions/workflows/build.yml), open the latest run, and download **`rose-windows-build`** under **Artifacts** (`Rose-*-win-x64-Setup.exe` or portable `Rose-*-win-x64.zip`).
+- **Tagged official releases (`v*`):** Available on the [**Releases page**](https://github.com/Achalnawal2745/rosee/releases) (`Rose-Windows-Setup.exe`, `Rose-Windows-Portable.zip`, and `Rose-Mac-AppleSilicon.dmg`).
 
-All versions are on the [Releases page](https://github.com/AryaBandhu/rose/releases).
+### First Launch
+Windows test/release builds are unsigned and macOS builds are not notarized. Review the source before opening.
+- **Windows:** Click **More info -> Run anyway** if SmartScreen prompts. Make sure Microphone access is allowed in **Windows Settings -> Privacy & security -> Microphone** (including desktop apps).
+- **macOS:** Drag Rose into Applications and grant **Microphone**, **Screen Recording**, and **Accessibility** permissions when prompted.
 
-### First launch
+---
 
-The Windows build is unsigned and the Mac build is not notarized. Check the source and release before opening. On Mac, drag Rose into Applications. Voice and desktop control need Microphone, Screen Recording and Accessibility permissions.
+## What Rose Can Do
 
-## What Rose can do
+- **Own Virtual Pointer (Windows & macOS):** Rose glides its own on-screen pointer to targets and borrows your cursor only for the instant it clicks — so moving your mouse won't pause Rose while it works.
+- **Hands-Free Wake Word (`"Hey Rose"`):** Local Windows speech recognition wakes on *"Hey Rose"*, *"Hello Rose"*, or *"OK Rose"* (no audio goes to the cloud until it wakes).
+- **Hindi, English & Hinglish:** Understands commands like *"youtube kholo aur lofi music search karo"*, *"notepad kholo"*, *"neeche karo"*, *"numbers dikhao"*, *"2 pe click karo"*, and replies in Roman/Hinglish when set to Hinglish.
+- **Instant Local Shortcuts (Zero AI Latency):** Opens apps (`notepad`, `calculator`, `chrome`, `edge`, `word`, `excel`, `vscode`, `whatsapp`, `teams`, `spotify`, `files`, `settings`, `camera`), folders, browser tabs, scrolling, screenshots, and number overlays (`"show numbers"`).
+- **Multi-Monitor & Click Settling:** Properly targets your main display across multi-monitor setups and waits cleanly for button focus/UI animations to settle before typing.
+- **Floating Bar (`Ctrl + Space`) & Type-Instead:** Opening the bar can start listening automatically when local voice is ready; if you start typing immediately, voice cancels and your text stays in the bar.
+- **Multi-Step Workflows & Headless CLI:** Save repeatable tasks (`save workflow ...`, `run workflow ...`) or run requests from a terminal with `npm run cli -- "open calculator"`.
 
-- 🎙️ **Hands-free voice.** Say **"Hey Rose"**, **"Hello Rose"** or **"Okay Rose"**. A soft chime tells you it's listening. Then just talk.
-- 🇮🇳 **Hindi, English, Hinglish.** *"YouTube kholo aur lofi music search karo"* works as well as *"Open YouTube and search lofi music"*. Pick **Hinglish** under Settings → Language and replies come back in Hinglish.
-- 👀 **Sees your screen.** Rose looks at what's on screen and finds the right button, link or search box by name.
-- 🖱️ **Clicks like a human.** The pointer moves on a natural curve and lands in the middle of the control. If the page changes or a click does nothing, Rose looks again and tries another way.
-- 🙌 **No popups to click.** In hands-free mode Rose doesn't stop to ask for approval. Press **Esc** or the **Stop** button at any time.
-- 🧩 **Floating bar.** Press **Ctrl + Space** (Windows) to type a command from anywhere.
+---
 
-## Getting started
+## Choosing Approvals ("Permission Before Clicking")
 
-1. **Install** Rose from the links above and open it.
-2. **Connect an AI.** Go to **Connections → Add API key**. Rose works best with **Gemini Live**: get a key from [Google AI Studio](https://aistudio.google.com/apikey), paste it in and choose a Live model. OpenAI, OpenRouter and other providers work too.
-3. **Turn on "Hey Rose"** (Windows). Open **Voice**, choose **Start AI voice after wake** and click **Enable "Hey Rose"**.
-4. **Talk.** Say *"Hey Rose"*, wait for the chime, then for example:
-   - *"YouTube kholo aur Arijit Singh ke songs chalao"*
-   - *"Notepad kholo aur likho: kal meeting 10 baje hai"*
-   - *"Is page ko neeche scroll karo"*
-   - *"Chrome mein naya tab kholo aur weather search karo"*
+By default on first start, Rose sets **Ask before** to **`all`** (*Every click and keystroke*), which pops up an **Allow / Deny** card before clicking UI buttons or typing so nothing happens accidentally.
 
-## Screenshots
+You can change this anytime in **Settings -> Ask before** (or **Dashboard -> Connections -> Approvals**):
+1. **Moving, sending, buying, deleting (`matters`)** — Only asks before risky actions (payments, sending messages, deleting, terminal Enter, screen recording).
+2. **Every click and keystroke (`all`)** — Asks before every click and key.
+3. **Clicks and typing (`clicks`)** — Asks before clicks and text entry.
+4. **Never asks (`never` / Hands-free)** — Runs clicks and typing automatically without popups (press `Esc` twice anytime to stop).
 
-| Dashboard (dark) | Dashboard (light) |
-| --- | --- |
-| <img src="media/dashboard-dark.png" alt="Rose dashboard in dark mode" /> | <img src="media/dashboard-light.png" alt="Rose dashboard in light mode" /> |
+---
 
-| Voice settings | Connections |
-| --- | --- |
-| <img src="media/voice.png" alt="Voice settings with Hey Rose" /> | <img src="media/connections.png" alt="AI connections" /> |
+## Setting Up `"Hey Rose"` Wake Word (Windows)
 
-| Floating bar | Status cards |
-| --- | --- |
-| <img src="media/floating-bar.png" alt="Floating bar while clicking" /> | <img src="media/card-listening.png" alt="Listening card" /><br /><img src="media/card-done.png" alt="Done card" /> |
+`"Hey Rose"` is **off by default** on startup so your mic isn't used unexpectedly. To turn it on:
+1. Open the **Rose Dashboard** -> **Voice** tab.
+2. Pick **Local commands only** or **Start AI voice after wake** (requires a direct voice model such as Gemini Live).
+3. Click **Enable "Hey Rose"**.
 
-## Privacy and safety
+If `"Hey Rose"` does not start listening or says *Check microphone permission and Windows English (US) speech*:
+- **Install English (US) Speech on Windows:** Rose uses Windows' built-in `SpeechRecognitionEngine('en-US')`. Go to **Windows Settings -> Time & language -> Speech** and make sure the **English (United States)** voice/speech language pack is installed.
+- **Allow Microphone Access:** Check **Windows Settings -> Privacy & security -> Microphone** and ensure both **Microphone access** and **Let desktop apps access your microphone** (`powershell.exe`) are turned **On**, and your working mic is set as the default Windows input device.
+- **Speak clearly:** Say *"Hey Rose"* cleanly (`en-US` engine requires `>= 0.76` confidence).
 
-- **Your API key stays on your computer.** It is encrypted with your operating system's secure storage and never leaves your machine except to talk to the AI provider you chose. It is never part of this repository.
-- **Screen and voice** are sent only to your chosen AI provider, and only while a session is running. Close sensitive windows before you start.
-- **"Hey Rose"** is recognized locally by Windows speech recognition. No audio leaves your computer until you wake Rose.
-- **Hands-free mode does what you say without asking first.** A wrong click could send or delete something. Press **Esc** or **Stop** to end a session immediately. To get approval questions back, go to **Connections → Approvals**.
-- Live AI providers charge for usage. Check your provider's pricing.
+---
 
-## Build from source
+## Supported AI Connections
 
-You need [Node.js 22.13+](https://nodejs.org) and Git.
+- **ChatGPT Subscription** (via Codex CLI — choose between on-device Whisper or direct voice)
+- **Google Gemini** (Gemini Live real-time voice + vision, Gemini 4 Neon)
+- **OpenAI**, **OpenRouter**, **DeepSeek**, **Vercel AI Gateway**, **TrustedRouter**
+- **Local / Custom Servers:** Ollama, LM Studio, MiniCPM-o 4.5, local Whisper/Llama, or any OpenAI-compatible URL (including unlisted Azure/custom model names)
 
-```bash
-git clone https://github.com/AryaBandhu/rose.git
-cd rose
+---
+
+## Build From Source
+
+Requires [Node.js 22.13+](https://nodejs.org) and Git.
+
+```powershell
+git clone https://github.com/Achalnawal2745/rosee.git
+cd rosee
 npm ci
-npm start            # run Rose in development
-npm test             # run the tests
-npx electron-builder --win   # build the Windows installer into dist/
+npm start                  # launch Rose in development
+npm run cli -- --help      # terminal headless CLI
+npx electron-builder --win # build Windows installer & zip into dist/
 ```
-
-Mac builds must be made on a Mac (`npx electron-builder --mac`). Releases for both platforms are built automatically by GitHub Actions when a version tag such as `v0.5.0` is pushed. See [.github/workflows/release.yml](.github/workflows/release.yml).
 
 ---
 
 <div align="center">
 
-### Made with ❤️ by **Aryabandhu** & **Yashu Developer**
-
-Follow us on Instagram: [**@aru_code**](https://www.instagram.com/aru_code/) · [**@yashudeveloper**](https://www.instagram.com/yashudeveloper/)
+### Made with ❤️ by **Aryabandhu** & **Yashu Developer** (updated by **Achalnawal2745**)
 
 <sub>Released under the [MIT License](LICENSE).</sub>
 

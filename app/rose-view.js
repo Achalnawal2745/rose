@@ -99,7 +99,7 @@ function paint(d) {
       : "Mic off";
   $("privacy").classList.toggle("on", wake || listening);
   $("state").textContent = lab
-    ? "Testing Freefall"
+    ? "Testing Rose"
     : listening
       ? "Listening…"
       : d.active
