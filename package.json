@@ -4,7 +4,7 @@
   "version": "0.5.0",
   "private": true,
   "description": "Voice assistant for Windows and macOS in Hindi, English and Hinglish",
-  "author": "Aryabandhu and Yashu Developer",
+  "author": "Achal Nawal (Achalnawal2745) <achalnawal2005@gmail.com>",
   "main": "app/main.js",
   "bin": {
     "rose-cli": "bin/rose-cli.js"
@@ -48,8 +48,8 @@
     "npmRebuild": false,
     "publish": {
       "provider": "github",
-      "owner": "AryaBandhu",
-      "repo": "rose",
+      "owner": "Achalnawal2745",
+      "repo": "rosee",
       "releaseType": "release"
     },
     "mac": {

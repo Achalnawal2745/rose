@@ -6,10 +6,11 @@
 
 **Bolo. Rose kar dega.**
 
-Hands-free desktop voice & screen assistant for **Windows and macOS** in **Hindi, English, and Hinglish**. Ask Rose to open apps, search, click buttons, type notes, scroll, or run multi-step workflows — while keeping your own mouse free.
+by **[Achal Nawal](https://github.com/Achalnawal2745)** · Hands-free desktop voice & screen assistant for **Windows and macOS** in **Hindi, English, and Hinglish**. Ask Rose to open apps, search, click buttons, type notes, scroll, or run multi-step workflows — while keeping your own mouse free.
 
 [![Windows Builds](https://img.shields.io/badge/Download-Windows%20Builds-e11d48?style=for-the-badge&logo=windows&logoColor=white)](https://github.com/Achalnawal2745/rosee/actions/workflows/build.yml)
 [![Releases](https://img.shields.io/badge/GitHub-Releases-111111?style=for-the-badge&logo=github&logoColor=white)](https://github.com/Achalnawal2745/rosee/releases)
+[![Author](https://img.shields.io/badge/Created%20by-Achal%20Nawal-f43f5e?style=for-the-badge&logo=github&logoColor=white)](https://github.com/Achalnawal2745)
 
 <img src="media/hero.png" alt="Rose dashboard, floating bar and custom pointer" />
 
@@ -91,7 +92,7 @@ npx electron-builder --win # build Windows installer & zip into dist/
 
 <div align="center">
 
-### Made with ❤️ by **Aryabandhu** & **Yashu Developer** (updated by **Achalnawal2745**)
+### Made with ❤️ by **[Achal Nawal (@Achalnawal2745)](https://github.com/Achalnawal2745)**
 
 <sub>Released under the [MIT License](LICENSE).</sub>
 
