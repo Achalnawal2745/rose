@@ -18,7 +18,7 @@ by **[Achal Nawal](https://github.com/Achalnawal2745)** · Hands-free desktop vo
 
 ## Download (Windows & macOS)
 
-- **Latest automatic test builds (on every push to `main`):** Go to [**Actions -> Build Windows Test Build**](https://github.com/Achalnawal2745/rosee/actions/workflows/build.yml), open the latest run, and download **`rose-windows-build`** under **Artifacts** (`Rose-*-win-x64-Setup.exe` or portable `Rose-*-win-x64.zip`).
+- **Latest automatic test builds (on every push to `main`):** Go to [**Actions -> Build Windows Test Build**](https://github.com/Achalnawal2745/rosee/actions/workflows/build.yml), open the latest run, and under **Artifacts** download either **`Rose-Windows-Installer`** (`Rose-*-win-x64-Setup.exe`) or **`Rose-Windows-Portable`** (`Rose-*-win-x64.zip`).
 - **Tagged official releases (`v*`):** Available on the [**Releases page**](https://github.com/Achalnawal2745/rosee/releases) (`Rose-Windows-Setup.exe`, `Rose-Windows-Portable.zip`, and `Rose-Mac-AppleSilicon.dmg`).
 
 ### First Launch
