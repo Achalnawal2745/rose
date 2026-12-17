@@ -73,7 +73,11 @@ svg {
   flex: none;
   width: 22px;
   height: 22px;
-  fill: currentColor;
+  fill: none;
+  stroke: #f43f5e;
+  stroke-width: 2.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
 div {
   flex: 1;

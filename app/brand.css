@@ -14,10 +14,8 @@
 #bar {
   box-shadow: inset 0 0 0 1px var(--color-line);
 }
-#command img,
-header img {
+#command img {
   border-radius: 0;
-  filter: grayscale(1) brightness(1.6);
 }
 #go.mic {
   background: var(--color-text);
@@ -51,10 +49,6 @@ header img {
     --color-stop: #b32b27;
     --color-warn: #8d5400;
     --color-outline: #777;
-  }
-  #command img,
-  header img {
-    filter: brightness(0.15) grayscale(1);
   }
   .btn.pri,
   .btn.pri:hover {
