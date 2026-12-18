@@ -579,6 +579,14 @@ function start(adapter) {
       demo();
       return;
     }
+    if (op === "logs") {
+      const logger = require("./logger");
+      const dir =
+        logger.dir() ||
+        logger.init(path.join(app.getPath("userData"), "logs"));
+      if (dir) await require("electron").shell.openPath(dir);
+      return;
+    }
     if (
       !["bar", "voice", "ai", "main", "ask", "send", "key", "server"].includes(
         op,

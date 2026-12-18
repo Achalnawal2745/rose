@@ -2,6 +2,7 @@ const { spawn } = require("node:child_process");
 const { existsSync } = require("node:fs");
 const { win32: path } = require("node:path");
 const { cleanName } = require("./map");
+const logger = require("../logger");
 
 const nativeRoles = new Set([
   "button",
@@ -425,6 +426,7 @@ function createAdapter(start = process.platform === "win32" && spawn) {
     }
 
     return new Promise((resolve) => {
+      const startedAt = Date.now();
       let child,
         buffer = "",
         checking = false,
@@ -437,6 +439,17 @@ function createAdapter(start = process.platform === "win32" && spawn) {
         clearTimeout(timer);
         signal?.removeEventListener("abort", cancel);
         if (child?.exitCode === null) child.kill();
+        if (useNative) {
+          const detail = reading
+            ? value
+              ? `controls=${value.controls.length}`
+              : "null"
+            : `ok=${value}`;
+          logger.info(
+            "uia",
+            `${nativeBin ? "rust" : "ps1"} ${method} ${Date.now() - startedAt}ms ${detail}`,
+          );
+        }
         resolve(value);
       };
       const cancel = () => finish(failure);

@@ -1,6 +1,7 @@
 const { quickCommand } = require("./languages");
 const { shortcut } = require("./shortcuts");
 const { windowsApps } = require("./windows-apps");
+const logger = require("./logger");
 const folders = ["desktop", "downloads", "documents", "pictures", "videos"];
 const programs = {
   calendar: ["Calendar", "outlookcal:"],
@@ -22,6 +23,7 @@ const appNames = [...Object.keys(programs), ...folders];
 if (process.platform === "win32") appNames.push(...windowsApps);
 // Names models often use for the same programs.
 const aliases = {
+  calc: "calculator",
   safari: "browser",
   "web browser": "browser",
   "default browser": "browser",
@@ -329,12 +331,19 @@ function validate(steps) {
     }
     if (a === "open") {
       const name = appName(s.text);
-      if (!appNames.includes(name)) throw Error("Unsupported app");
+      if (!appNames.includes(name)) {
+        logger.warn("validate", "Unsupported app: " + s.text);
+        throw Error("Unsupported app");
+      }
       s.text = name;
     }
     if (a === "press") {
+      const raw = s.text;
       s.text = normalizeShortcut(s.text);
-      if (!chordOnly.test(s.text)) throw Error("Unsupported shortcut");
+      if (!chordOnly.test(s.text)) {
+        logger.warn("validate", "Unsupported shortcut: raw=" + raw + " norm=" + s.text);
+        throw Error("Unsupported shortcut");
+      }
     }
     if (a === "scroll" && (!Number.isInteger(s.dy) || Math.abs(s.dy) > 3000))
       throw Error("Invalid scroll amount");

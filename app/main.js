@@ -58,6 +58,7 @@ const { Subscription, Server } = require("./codex");
 const { OpenRouter, OpenRouterText, catalog } = require("./openrouter");
 const { OpenAI, Google } = require("./openai");
 const { TrustedRouter, trustedRouterModels } = require("./trustedrouter");
+const logger = require("./logger");
 const {
   takeProviderEnvironment,
   availableKey,
@@ -282,6 +283,7 @@ let request = "",
   acted = false;
 function problem(message) {
   const original = originals.get(message) || message;
+  logger.error("problem", original);
   if (original === "Action cancelled") {
     if (!answered || answered.why === "stop") return;
     return end("notice", unanswered(answered.why, answered.effect, tr));
@@ -1442,6 +1444,7 @@ function progress(text) {
 }
 let executing;
 async function act(steps, localOnly = false) {
+  logger.info("act", (localOnly ? "local " : "ai ") + steps.map(logger.stepSummary).join(" | "));
   validate(steps);
   if (!steps.every((s) => ["label", "line", "box", "wait"].includes(s.action)))
     acted = true;
@@ -2305,6 +2308,7 @@ async function run(input) {
     }
 
     if (saved) {
+      logger.info("run", "route=workflow");
       await delay(35);
       if (token !== epoch) return;
       const { signal } = guard;
@@ -2315,6 +2319,7 @@ async function run(input) {
       if (result.startsWith("Paused · ")) stop(result);
       else finish(tr(result), kind);
     } else if (step) {
+      logger.info("run", "route=shortcut " + logger.stepSummary(step));
       if (!["label", "open", "record"].includes(step.action)) await delay(35);
       if (token !== epoch) return;
       const result =
@@ -2334,23 +2339,28 @@ async function run(input) {
         status(tr("Looking at your screen"));
       }
       if (await guard.point(input, config.language)) {
+        logger.info("run", "route=point");
         if (token === epoch) finish(tr("Marked"));
         return;
       }
       if (token !== epoch) return;
       if (!configured()) {
+        logger.info("run", "route=unconfigured");
         finish(tr("Couldn’t find that on your screen."), "reply");
         return;
       }
+      logger.info("run", "route=ai provider=" + provider() + " input=" + input);
       const client = connect();
       const request = client.ask(input);
       // Realtime starts its own epoch synchronously inside ask().
       const requestEpoch = epoch;
       await request.catch((e) => {
+        logger.error("ai", e.message);
         if (requestEpoch === epoch) client.fail(e.message);
       });
     }
   } catch (e) {
+    logger.error("run", e?.stack || e?.message || String(e));
     if (token === epoch) stop(e.message);
   }
 }
@@ -2413,6 +2423,11 @@ if (relaunch) {
   app.quit();
 else
   app.whenReady().then(() => {
+    logger.init(path.join(app.getPath("userData"), "logs"));
+    logger.info(
+      "startup",
+      `version=${app.getVersion()} platform=${process.platform} nativeUIA=${!!require("./controls/windows").nativeHelperPath()}`,
+    );
     startedAtLogin = login.launchedAtLogin();
     locale = language(app.getPreferredSystemLanguages()[0] || app.getLocale());
     configPath = path.join(app.getPath("userData"), "preferences.json");

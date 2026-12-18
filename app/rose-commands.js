@@ -24,8 +24,8 @@ function translateCommand(s) {
   if (Object.hasOwn(exact, clean)) return exact[clean];
   return raw
     .replace(
-      /^(?:ab |phir )?(notepad|chrome|calculator|settings|कैलकुलेटर) (?:ko )?(kholo|khol do|open karo|open kar do|खोलो|खोल दो)[.!?]?$/i,
-      "open $1",
+      /^(?:ab |phir )?(notepad|chrome|calculator|calc|settings|कैलकुलेटर) (?:ko )?(kholo|khol do|open karo|open kar do|खोलो|खोल दो)[.!?]?$/i,
+      (_, app) => "open " + (app.toLowerCase() === "calc" ? "calculator" : app),
     )
     .replace(/^open कैलकुलेटर$/, "open calculator")
     .replace(/^(likho|लिखो|type karo) +/i, "type ")
