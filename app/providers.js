@@ -73,7 +73,7 @@ function takeProviderEnvironment(env) {
   return settings;
 }
 const liveModels = {
-  gemini: ["gemini-4-live", "gemini-3.8-live"],
+  gemini: ["gemini-4-live", "gemini-live-duplex-1", "gemini-3.8-live"],
   routerlive: ["google/gemini-3.8-live"],
 };
 const defaults = {

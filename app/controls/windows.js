@@ -395,6 +395,109 @@ function openHelper(start, nativeBin) {
   );
 }
 
+let lockConfig = { privateApp: "", excludeApps: [] };
+
+function setLock({ privateApp = "", excludeApps = [] } = {}) {
+  lockConfig = {
+    privateApp: typeof privateApp === "string" ? privateApp.trim() : "",
+    excludeApps: Array.isArray(excludeApps)
+      ? excludeApps.map((s) => String(s).trim()).filter(Boolean)
+      : [],
+  };
+}
+
+function runNativeCommand(payload, timeoutMs = 1800) {
+  const nativeBin = process.platform === "win32" && nativeHelperPath();
+  if (!nativeBin) return Promise.resolve(null);
+  return new Promise((resolve) => {
+    const startedAt = Date.now();
+    let child;
+    let out = "";
+    let done = false;
+    const finish = (val) => {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      if (child?.exitCode === null) child.kill();
+      resolve(val);
+    };
+    const timer = setTimeout(() => finish(null), timeoutMs);
+    try {
+      child = openHelper(spawn, nativeBin);
+      child.once("error", () => finish(null));
+      child.stdin.once("error", () => finish(null));
+      child.stdout.once("error", () => finish(null));
+      child.stdout.setEncoding("utf8").on("data", (chunk) => {
+        out += chunk;
+        if (out.length > 24 * 1024 * 1024) finish(null);
+      });
+      child.once("close", (code) => {
+        if (code !== 0) return finish(null);
+        try {
+          const parsed = JSON.parse(out.trim());
+          logger.info("uia", `rust op ${Date.now() - startedAt}ms ok`);
+          finish(parsed);
+        } catch {
+          finish(null);
+        }
+      });
+      child.stdin.end(JSON.stringify({ self: process.pid, ...payload }) + "\n");
+    } catch {
+      finish(null);
+    }
+  });
+}
+
+async function captureFrame(privateApp = lockConfig.privateApp) {
+  const res = await runNativeCommand(
+    {
+      capture: true,
+      ...(privateApp ? { private_app: privateApp } : {}),
+    },
+    2600,
+  );
+  return typeof res?.image === "string" && res.image.startsWith("data:image/jpeg;base64,")
+    ? res.image
+    : null;
+}
+
+async function setFocusedValue(value, privateApp = lockConfig.privateApp) {
+  if (typeof value !== "string" || !value.length) return false;
+  const res = await runNativeCommand(
+    {
+      set_value: value,
+      ...(privateApp ? { private_app: privateApp } : {}),
+    },
+    1200,
+  );
+  return res === true;
+}
+
+async function bgClick(x, y, privateApp = lockConfig.privateApp) {
+  const res = await runNativeCommand(
+    {
+      bg_click: true,
+      x: Math.round(x),
+      y: Math.round(y),
+      ...(privateApp ? { private_app: privateApp } : {}),
+    },
+    1200,
+  );
+  return res === true;
+}
+
+async function bgText(text, privateApp = lockConfig.privateApp) {
+  if (typeof text !== "string" || !text.length) return false;
+  const res = await runNativeCommand(
+    {
+      bg_text: text,
+      ...(privateApp ? { private_app: privateApp } : {}),
+    },
+    1200,
+  );
+  return res === true;
+}
+
 function createAdapter(start = process.platform === "win32" && spawn) {
   const useNative = start === spawn;
   function run(method, options) {
@@ -405,6 +508,10 @@ function createAdapter(start = process.platform === "win32" && spawn) {
     if (!start || signal?.aborted) return Promise.resolve(failure);
     const nativeBin = useNative ? nativeHelperPath() : null;
     const request = { self: process.pid };
+    if (useNative && lockConfig.privateApp)
+      request.private_app = lockConfig.privateApp;
+    if (useNative && lockConfig.excludeApps.length)
+      request.exclude_apps = lockConfig.excludeApps;
     let expected;
     if (!reading) {
       expected = item(control);
@@ -514,4 +621,13 @@ function createAdapter(start = process.platform === "win32" && spawn) {
   };
 }
 
-module.exports = { createAdapter, nativeHelperPath, ...createAdapter() };
+module.exports = {
+  createAdapter,
+  nativeHelperPath,
+  setLock,
+  captureFrame,
+  setFocusedValue,
+  bgClick,
+  bgText,
+  ...createAdapter(),
+};

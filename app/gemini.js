@@ -381,7 +381,10 @@ class Gemini {
     if (
       e.started ||
       e.interrupted ||
-      e.cancelled?.some((id) => this.turn?.pending?.has(id))
+      e.cancelled?.some((id) => this.turn?.pending?.has(id)) ||
+      (this.streaming &&
+        typeof e.transcript === "string" &&
+        /\b(?:stop|ruko)\b|रुको/i.test(e.transcript))
     ) {
       this.barge();
       return;
@@ -562,6 +565,8 @@ class Gemini {
     }
   }
   barge() {
+    this.speaking = false;
+    this.onBarge?.();
     if (!this.turn) return;
     this.turn.controller.abort();
     this.turn = null;

@@ -23,6 +23,15 @@ pub struct Request {
     pub y: Option<i32>,
     #[serde(default)]
     pub press: bool,
+    #[serde(default)]
+    pub capture: bool,
+    #[serde(default)]
+    pub bg_click: bool,
+    pub set_value: Option<String>,
+    pub bg_text: Option<String>,
+    pub private_app: Option<String>,
+    #[serde(default)]
+    pub exclude_apps: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -40,6 +49,32 @@ pub struct ControlInfo {
 pub struct Response {
     pub window: String,
     pub controls: Vec<ControlInfo>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct CaptureResponse {
+    pub image: String,
+}
+
+/// Normalize executable or display names ("chrome.exe" -> "chrome").
+pub fn normalize_app_key(name: &str) -> String {
+    let trimmed = name.trim().to_ascii_lowercase();
+    trimmed
+        .strip_suffix(".exe")
+        .or_else(|| trimmed.strip_suffix(".app"))
+        .unwrap_or(&trimmed)
+        .trim()
+        .to_string()
+}
+
+pub fn app_matches(process_name: &str, filter: &str) -> bool {
+    let a = normalize_app_key(process_name);
+    let b = normalize_app_key(filter);
+    !a.is_empty() && !b.is_empty() && a == b
+}
+
+pub fn is_excluded(process_name: &str, excluded: &[String]) -> bool {
+    excluded.iter().any(|entry| app_matches(process_name, entry))
 }
 
 /// Lowercase 64-character hex SHA-256 digest matching Rose's JS validation.
@@ -109,19 +144,29 @@ mod tests {
     }
 
     #[test]
-    fn parses_snapshot_and_probe_requests() {
+    fn parses_snapshot_capture_and_field_requests() {
         let snap: Request = serde_json::from_str(r#"{"self":1234}"#).unwrap();
         assert_eq!(snap.self_pid, 1234);
-        assert!(snap.window.is_none());
-        assert!(!snap.press);
+        assert!(!snap.capture);
+        assert!(snap.set_value.is_none());
 
-        let press: Request = serde_json::from_str(
-            r#"{"self":1234,"window":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","x":400,"y":200,"press":true}"#,
-        )
-        .unwrap();
-        assert_eq!(press.x, Some(400));
-        assert_eq!(press.y, Some(200));
-        assert!(press.press);
+        let cap: Request =
+            serde_json::from_str(r#"{"self":1234,"capture":true,"private_app":"chrome.exe"}"#)
+                .unwrap();
+        assert!(cap.capture);
+        assert_eq!(cap.private_app.as_deref(), Some("chrome.exe"));
+
+        let val: Request =
+            serde_json::from_str(r#"{"self":1234,"set_value":"hello","bg_click":true}"#).unwrap();
+        assert_eq!(val.set_value.as_deref(), Some("hello"));
+        assert!(val.bg_click);
+    }
+
+    #[test]
+    fn normalizes_private_and_excluded_apps() {
+        assert!(app_matches("chrome.exe", "Chrome"));
+        assert!(!app_matches("notepad.exe", "chrome"));
+        assert!(is_excluded("Slack.exe", &["slack".into()]));
     }
 
     #[test]

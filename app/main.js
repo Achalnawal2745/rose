@@ -58,7 +58,35 @@ const { Subscription, Server } = require("./codex");
 const { OpenRouter, OpenRouterText, catalog } = require("./openrouter");
 const { OpenAI, Google } = require("./openai");
 const { TrustedRouter, trustedRouterModels } = require("./trustedrouter");
+const appNotes = require("./app-notes");
+const windowsControls = require("./controls/windows");
 const logger = require("./logger");
+
+function syncAppLock() {
+  windowsControls.setLock?.({
+    privateApp: config.privateApp || "",
+    excludeApps: config.excludeApps || [],
+  });
+}
+
+function appAllowed() {
+  if (!config.privateApp && !config.excludeApps?.length) return true;
+  const front = frontApp();
+  const key = appNotes.appKey(front?.name || front?.id || "");
+  if (config.privateApp) {
+    const lock = appNotes.appKey(config.privateApp);
+    if (lock && key !== lock)
+      throw Error("Paused · Locked to " + config.privateApp + ".");
+  }
+  if (config.excludeApps?.length && key) {
+    const excluded = config.excludeApps.some(
+      (name) => appNotes.appKey(name) === key,
+    );
+    if (excluded)
+      throw Error("Paused · This app is excluded in Privacy settings.");
+  }
+  return true;
+}
 const {
   takeProviderEnvironment,
   availableKey,
@@ -568,9 +596,18 @@ function change(name, value) {
   write(next);
   if (name === "automaticUpdates") updates.schedule(value);
   if (name === "show") applyPresence();
+  if (name === "privateApp" || name === "excludeApps") syncAppLock();
   // These shape a session, so the next request starts a new one.
   if (
-    ["language", "preferences", "speed", "localVoice", "voice"].includes(name)
+    [
+      "language",
+      "preferences",
+      "speed",
+      "localVoice",
+      "voice",
+      "privateApp",
+      "excludeApps",
+    ].includes(name)
   )
     stop();
   refreshSettings();
@@ -607,6 +644,8 @@ function settings() {
     languages: languageCatalog(),
     preferences: config.preferences || "",
     slow: !!config.slow,
+    privateApp: config.privateApp || "",
+    excludeApps: config.excludeApps || [],
     reviewMode: reviewMode(),
     shareControls: config.shareControls === true,
     // Only these desktops can name their buttons.
@@ -1271,6 +1310,19 @@ async function takeMedia(kind, arg) {
 }
 async function grab(kind, arg) {
   if (driver.gnome && kind === "record") shared();
+  if (
+    process.platform === "win32" &&
+    kind === "frame" &&
+    !driver.gnome &&
+    windowsControls.nativeHelperPath?.()
+  ) {
+    const started = Date.now();
+    const frame = await windowsControls.captureFrame?.(config.privateApp);
+    if (frame) {
+      logger.info("capture", `rust d3d11 ${Date.now() - started}ms`);
+      return frame;
+    }
+  }
   if (compositor && kind !== "record") {
     let img = await capture();
     const { width, height } = img.getSize();
@@ -1511,6 +1563,7 @@ async function execute(steps, localOnly, resolveStep) {
       }
       const a = s.action;
       if (token !== epoch) throw Error("Cancelled");
+      if (a !== "open" && a !== "wait") appAllowed();
       // A model's click lands on the control it meant, not a few pixels off.
       if (!localOnly && a.includes("click") && s.x != null) {
         s = await guard.aim(s);
@@ -1755,17 +1808,31 @@ async function execute(steps, localOnly, resolveStep) {
             await delay(250);
           },
         });
-      else if (a === "type" && process.platform === "win32")
-        await typeWindowsText(
-          s.text,
-          driver,
-          check,
-          (ms) => {
-            if (!localOnly && token === epoch) live?.typingPause?.(ms);
-            return delay(ms);
-          },
-          target,
-        );
+      else if (a === "type" && process.platform === "win32") {
+        let usedValuePattern = false;
+        if (
+          !/[\r\n]/.test(s.text) &&
+          !driver.typing() &&
+          windowsControls.nativeHelperPath?.()
+        ) {
+          usedValuePattern = await windowsControls.setFocusedValue?.(
+            s.text,
+            config.privateApp,
+          );
+          if (usedValuePattern) logger.info("type", "via=uia-set-value");
+        }
+        if (!usedValuePattern)
+          await typeWindowsText(
+            s.text,
+            driver,
+            check,
+            (ms) => {
+              if (!localOnly && token === epoch) live?.typingPause?.(ms);
+              return delay(ms);
+            },
+            target,
+          );
+      }
       else if (a === "type") {
         for (const chunk of linux && !driver.gnome
           ? [s.text]
@@ -1917,10 +1984,12 @@ function connect() {
     preferences: [
       languageInstructions(config.language),
       reviewMode() === "never" && handsFree,
+      appNotes.forApp(frontApp()),
       config.preferences,
     ]
       .filter(Boolean)
       .join("\n"),
+    onBarge: () => hub?.notify("wake", "Listening…"),
     cancel,
     shortcuts,
     workflow: (text) => {
@@ -2424,6 +2493,7 @@ if (relaunch) {
 else
   app.whenReady().then(() => {
     logger.init(path.join(app.getPath("userData"), "logs"));
+    appNotes.init(path.join(app.getPath("userData"), "app-notes.json"));
     logger.info(
       "startup",
       `version=${app.getVersion()} platform=${process.platform} nativeUIA=${!!require("./controls/windows").nativeHelperPath()}`,
@@ -2469,6 +2539,7 @@ else
         reviewMode: config.reviewMode || "matters",
         automaticUpdates: false,
       };
+    syncAppLock();
     session.defaultSession.setDisplayMediaRequestHandler((req, callback) => {
       if (waylandOnly || req.frame !== bar.webContents.mainFrame)
         return callback(null);
@@ -2588,8 +2659,26 @@ else
             active: !!(busy || voice || reviewing()),
             voice: !!voice,
             review: reviewMode(),
+            privateApp: config.privateApp || "",
+            excludeApps: config.excludeApps || [],
+            appNotes: appNotes.list(),
             shortcut: shortcut ? labels(shortcut).join(" + ") : "",
           }),
+          setLock: (privateApp, excludeApps) => {
+            const cleaned = Array.isArray(excludeApps)
+              ? excludeApps.map((s) => String(s).trim()).filter(Boolean)
+              : String(excludeApps || "")
+                  .split(",")
+                  .map((s) => s.trim())
+                  .filter(Boolean);
+            change("privateApp", String(privateApp || "").trim());
+            change("excludeApps", cleaned);
+          },
+          note: (action, appName, line) => {
+            if (action === "add") return appNotes.addNote(appName, line);
+            if (action === "remove") return appNotes.removeApp(appName);
+            return appNotes.list();
+          },
           panel: async (page) => {
             if (["key", "server"].includes(page)) {
               bar.hide();

@@ -587,6 +587,25 @@ function start(adapter) {
       if (dir) await require("electron").shell.openPath(dir);
       return;
     }
+    if (op === "set-lock" && data && typeof data === "object") {
+      adapter.setLock?.(data.privateApp || "", data.excludeApps || "");
+      notify("sync", data.privateApp ? "Locked to " + data.privateApp : "Privacy lock updated");
+      return;
+    }
+    if (op === "note-add" && data && typeof data === "object") {
+      try {
+        adapter.note?.("add", data.appName, data.note);
+        notify("sync", "Saved note for " + data.appName);
+      } catch (err) {
+        return err.message;
+      }
+      return;
+    }
+    if (op === "note-remove" && typeof data === "string") {
+      adapter.note?.("remove", data);
+      notify("sync", "Removed notes for " + data);
+      return;
+    }
     if (
       !["bar", "voice", "ai", "main", "ask", "send", "key", "server"].includes(
         op,

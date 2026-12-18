@@ -67,6 +67,26 @@ function paint(d) {
       matters: "Sensitive actions",
     }[d.review] || "Settings");
   $("hands").hidden = d.review !== "never";
+  if ($("privateApp") && document.activeElement !== $("privateApp"))
+    $("privateApp").value = d.privateApp || "";
+  if ($("excludeApps") && document.activeElement !== $("excludeApps"))
+    $("excludeApps").value = (d.excludeApps || []).join(", ");
+  if ($("notesList") && d.appNotes) {
+    const entries = Object.entries(d.appNotes);
+    $("notesList").replaceChildren(
+      ...entries.map(([appName, lines]) => {
+        const row = document.createElement("div");
+        const label = document.createElement("small");
+        label.textContent = appName + ": " + lines.join(" · ") + " ";
+        const rm = document.createElement("button");
+        rm.type = "button";
+        rm.textContent = "Remove";
+        rm.onclick = () => action("note-remove", appName);
+        row.append(label, rm);
+        return row;
+      }),
+    );
+  }
   // Hey Rose and local dictation use Windows speech; the Freefall test needs
   // the developer's Python environment.
   for (const el of all("[data-windows]")) el.hidden = d.windows === false;
@@ -211,6 +231,18 @@ $("clear").onclick = () => {
   $("feed").replaceChildren();
   $("latest").textContent = "View activity";
 };
+$("saveLock")?.addEventListener("click", () =>
+  action("set-lock", {
+    privateApp: $("privateApp")?.value || "",
+    excludeApps: $("excludeApps")?.value || "",
+  }),
+);
+$("addNote")?.addEventListener("click", async () => {
+  const appName = $("noteApp")?.value?.trim();
+  const note = $("noteText")?.value?.trim();
+  if (!appName || !note) return toast("Enter both an app name and a note.");
+  if (await action("note-add", { appName, note })) $("noteText").value = "";
+});
 document.querySelector("form").onsubmit = async (e) => {
   e.preventDefault();
   const v = $("prompt").value;

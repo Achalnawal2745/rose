@@ -22,14 +22,20 @@ jobs:
           New-Item -ItemType Directory -Force assets/win | Out-Null
           Copy-Item native/rose-win/target/release/rose-win.exe assets/win/rose-win.exe
       - name: Build installer and portable zip
-        run: npx electron-builder --win --x64 --publish never
+        run: |
+          npx electron-builder --win --x64 --publish never
+          Get-FileHash dist/Rose-*-win-x64-Setup.exe, dist/Rose-*-win-x64.zip -Algorithm SHA256 | ForEach-Object { "$($_.Hash.ToLowerInvariant())  $(Split-Path $_.Path -Leaf)" } | Set-Content dist/SHA256SUMS.txt
       - name: Upload Windows installer
         uses: actions/upload-artifact@v4
         with:
           name: Rose-Windows-Installer
-          path: dist/Rose-*-win-x64-Setup.exe
+          path: |
+            dist/Rose-*-win-x64-Setup.exe
+            dist/SHA256SUMS.txt
       - name: Upload Windows portable zip
         uses: actions/upload-artifact@v4
         with:
           name: Rose-Windows-Portable
-          path: dist/Rose-*-win-x64.zip
+          path: |
+            dist/Rose-*-win-x64.zip
+            dist/SHA256SUMS.txt

@@ -152,6 +152,33 @@
           <button data-op="server">Connect server</button>
           <button id="copy">Copy Ollama URL</button>
         </article>
+        <article data-windows>
+          <h3>Private App Lock &amp; Per-App Notes</h3>
+          <p>
+            Lock capture &amp; control to one app, exclude private apps, or add
+            notes sent only when a specific app is in front.
+          </p>
+          <input
+            id="privateApp"
+            type="text"
+            placeholder="Lock to app (e.g. chrome.exe, leave blank for any)"
+          />
+          <input
+            id="excludeApps"
+            type="text"
+            placeholder="Excluded apps (comma-separated, e.g. slack, discord)"
+          />
+          <button id="saveLock">Save Privacy Lock</button>
+          <hr />
+          <input id="noteApp" type="text" placeholder="App (e.g. notepad)" />
+          <input
+            id="noteText"
+            type="text"
+            placeholder="Rule (e.g. Write bullet points cleanly)"
+          />
+          <button id="addNote">Save App Note</button>
+          <div id="notesList"></div>
+        </article>
         <p>
           AI requests may share the primary display, voice and text with your
           provider. Check pricing and close sensitive windows first.

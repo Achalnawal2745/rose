@@ -131,6 +131,8 @@ function windows() {
   const device = lib.func(
     "int EnumDisplayDevicesW(const void *, uint32_t, void *, uint32_t)",
   );
+  const keyboardLayout = lib.func("void *GetKeyboardLayout(uint32_t)");
+  const vkScan = lib.func("int16_t VkKeyScanExW(uint16_t, void *)");
   // Page Up through the arrows and Delete share scan codes with the keypad.
   // Without the extended flag, Num Lock makes Windows release Shift around them.
   const extended = new Set([33, 34, 35, 36, 37, 38, 39, 40, 46]);
@@ -195,8 +197,27 @@ function windows() {
     scroll: (dy) => mouse(2048, 0, 0, -dy >>> 0, 0),
     key: (code, down) => key(code, down),
     type(value) {
-      for (let i = 0; i < value.length; i++)
-        for (const down of [true, false]) key(value.charCodeAt(i), down, true);
+      const layout = keyboardLayout(0);
+      for (let i = 0; i < value.length; i++) {
+        const code = value.charCodeAt(i);
+        const scan = code >= 0x20 && code <= 0x7e ? vkScan(code, layout) : -1;
+        const vk = scan & 0xff;
+        const mod = (scan >> 8) & 0xff;
+        // Only map clean single-key/Shift layout characters; fall back to Unicode for stubs or AltGr/non-ASCII.
+        if (
+          scan > 1 &&
+          vk >= 0x20 &&
+          vk !== 0xff &&
+          (mod & ~1) === 0
+        ) {
+          if (mod & 1) key(0x10, true, false);
+          key(vk, true, false);
+          key(vk, false, false);
+          if (mod & 1) key(0x10, false, false);
+        } else {
+          for (const down of [true, false]) key(code, down, true);
+        }
+      }
     },
   };
 }

@@ -1,35 +1,39 @@
 use std::collections::HashSet;
 use std::time::{Duration, Instant};
 
-use windows::Win32::Foundation::{CloseHandle, FILETIME, HANDLE, HWND, POINT, RECT, WAIT_TIMEOUT};
+use windows::Win32::Foundation::{CloseHandle, FILETIME, HANDLE, HWND, LPARAM, POINT, RECT, WAIT_TIMEOUT, WPARAM};
+use windows::Win32::Graphics::Gdi::ScreenToClient;
 use windows::Win32::System::Com::{
     CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx,
 };
 use windows::Win32::System::Threading::{
-    GetProcessTimes, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE,
-    WaitForSingleObject,
+    GetProcessTimes, OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
+    PROCESS_SYNCHRONIZE, QueryFullProcessImageNameW, WaitForSingleObject,
 };
 use windows::Win32::UI::Accessibility::{
     CUIAutomation, IUIAutomation, IUIAutomationCacheRequest, IUIAutomationElement,
     IUIAutomationExpandCollapsePattern, IUIAutomationInvokePattern,
     IUIAutomationLegacyIAccessiblePattern, IUIAutomationSelectionItemPattern,
-    IUIAutomationTogglePattern, TreeScope_Subtree, UIA_AutomationIdPropertyId,
-    UIA_BoundingRectanglePropertyId, UIA_ControlTypePropertyId, UIA_ExpandCollapsePatternId,
-    UIA_InvokePatternId, UIA_IsEnabledPropertyId, UIA_IsPasswordPropertyId,
-    UIA_LegacyIAccessiblePatternId, UIA_NamePropertyId, UIA_PROPERTY_ID, UIA_ProcessIdPropertyId,
-    UIA_SelectionItemPatternId, UIA_TogglePatternId,
+    IUIAutomationTogglePattern, IUIAutomationValuePattern, TreeScope_Subtree,
+    UIA_AutomationIdPropertyId, UIA_BoundingRectanglePropertyId, UIA_ControlTypePropertyId,
+    UIA_ExpandCollapsePatternId, UIA_InvokePatternId, UIA_IsEnabledPropertyId,
+    UIA_IsPasswordPropertyId, UIA_LegacyIAccessiblePatternId, UIA_NamePropertyId,
+    UIA_PROPERTY_ID, UIA_ProcessIdPropertyId, UIA_SelectionItemPatternId, UIA_TogglePatternId,
+    UIA_ValuePatternId,
 };
 use windows::Win32::UI::HiDpi::{
     DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetProcessDpiAwarenessContext,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    GA_ROOT, GetAncestor, GetForegroundWindow, GetWindowRect, GetWindowThreadProcessId, IsIconic,
-    IsWindowVisible, WindowFromPoint,
+    GA_ROOT, GUITHREADINFO, GetAncestor, GetForegroundWindow, GetGUIThreadInfo, GetWindowRect,
+    GetWindowThreadProcessId, IsIconic, IsWindowVisible, PostMessageW, WM_CHAR, WM_LBUTTONDOWN,
+    WM_LBUTTONUP, WindowFromPoint,
 };
+use windows::core::{BSTR, PWSTR};
 
 use crate::protocol::{
-    ControlInfo, Response, control_identity, filetime_ticks, is_field, role_name, sha256_hex,
-    should_activate,
+    ControlInfo, Response, app_matches, control_identity, filetime_ticks, is_excluded, is_field,
+    role_name, sha256_hex, should_activate,
 };
 
 const MAX_CONTROLS: usize = 96;
@@ -48,6 +52,14 @@ impl Drop for ProcessHandle {
     }
 }
 
+pub fn init_thread_com_and_dpi() {
+    // SAFETY: Initialize per-monitor DPI awareness and MTA COM once.
+    unsafe {
+        let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+        let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
+    }
+}
+
 fn pid_of(hwnd: HWND) -> u32 {
     let mut pid = 0u32;
     // SAFETY: valid out pointer; invalid HWND returns 0.
@@ -55,6 +67,48 @@ fn pid_of(hwnd: HWND) -> u32 {
         GetWindowThreadProcessId(hwnd, Some(&mut pid));
     }
     pid
+}
+
+pub fn process_name(pid: u32) -> Option<String> {
+    if pid == 0 {
+        return None;
+    }
+    // SAFETY: limited process query handle owned by ProcessHandle.
+    let proc = unsafe {
+        OpenProcess(
+            PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_SYNCHRONIZE,
+            false,
+            pid,
+        )
+    }
+    .ok()
+    .map(ProcessHandle)?;
+    let mut buf = vec![0u16; 512];
+    let mut len = buf.len() as u32;
+    // SAFETY: buffer holds `len` u16 elements.
+    unsafe { QueryFullProcessImageNameW(proc.0, PROCESS_NAME_WIN32, PWSTR(buf.as_mut_ptr()), &mut len) }
+        .ok()?;
+    let full = String::from_utf16_lossy(&buf[..len as usize]);
+    full.rsplit(['\\', '/']).next().map(|s| s.to_string())
+}
+
+pub fn resolve_private_hwnd(private_app: Option<&str>, self_pid: u32) -> Result<Option<HWND>, String> {
+    let Some(filter) = private_app.map(str::trim).filter(|s| !s.is_empty()) else {
+        return Ok(None);
+    };
+    let fg = unsafe { GetForegroundWindow() };
+    if fg.0.is_null() {
+        return Err("private_app: no foreground window".into());
+    }
+    let pid = pid_of(fg);
+    if pid == 0 || pid == self_pid {
+        return Err("private_app: foreground window invalid".into());
+    }
+    let name = process_name(pid).unwrap_or_default();
+    if !app_matches(&name, filter) {
+        return Err(format!("private_app: foreground app ({name}) is not {filter}"));
+    }
+    Ok(Some(fg))
 }
 
 fn process_start_ticks(pid: u32) -> Option<u64> {
@@ -110,15 +164,15 @@ pub struct ActiveView {
 }
 
 impl ActiveView {
-    pub fn init(self_pid: u32) -> Result<Self, String> {
+    pub fn init(
+        self_pid: u32,
+        private_app: Option<&str>,
+        exclude_apps: &[String],
+    ) -> Result<Self, String> {
         if self_pid == 0 {
             return Err("invalid self pid".into());
         }
-        // SAFETY: Initialize DPI awareness and MTA COM once per process.
-        unsafe {
-            let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
-            let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
-        }
+        init_thread_com_and_dpi();
 
         // SAFETY: foreground window query.
         let hwnd = unsafe { GetForegroundWindow() };
@@ -129,6 +183,16 @@ impl ActiveView {
         if owner_pid == 0 || owner_pid == self_pid {
             return Err("foreground window belongs to self or invalid pid".into());
         }
+        let owner_name = process_name(owner_pid).unwrap_or_default();
+        if let Some(filter) = private_app.map(str::trim).filter(|s| !s.is_empty()) {
+            if !app_matches(&owner_name, filter) {
+                return Err("foreground app does not match private lock".into());
+            }
+        }
+        if is_excluded(&owner_name, exclude_apps) {
+            return Err("foreground app is excluded".into());
+        }
+
         // SAFETY: visibility and iconic checks on foreground window.
         let visible = unsafe { IsWindowVisible(hwnd).as_bool() && !IsIconic(hwnd).as_bool() };
         if !visible {
@@ -243,7 +307,8 @@ impl ActiveView {
         }
         // SAFETY: UIA pattern checks on live element.
         unsafe {
-            el.GetCurrentPatternAs::<IUIAutomationInvokePattern>(UIA_InvokePatternId)
+            if el
+                .GetCurrentPatternAs::<IUIAutomationInvokePattern>(UIA_InvokePatternId)
                 .is_ok()
                 || el
                     .GetCurrentPatternAs::<IUIAutomationTogglePattern>(UIA_TogglePatternId)
@@ -258,12 +323,15 @@ impl ActiveView {
                         UIA_ExpandCollapsePatternId,
                     )
                     .is_ok()
-                || el
-                    .GetCurrentPatternAs::<IUIAutomationLegacyIAccessiblePattern>(
-                        UIA_LegacyIAccessiblePatternId,
-                    )
-                    .and_then(|p| p.CurrentDefaultAction())
-                    .is_ok_and(|a| !a.is_empty())
+            {
+                return true;
+            }
+            if let Ok(p) = el.GetCurrentPatternAs::<IUIAutomationLegacyIAccessiblePattern>(
+                UIA_LegacyIAccessiblePatternId,
+            ) {
+                return p.CurrentDefaultAction().is_ok_and(|a| !a.is_empty());
+            }
+            false
         }
     }
 
@@ -328,7 +396,13 @@ impl ActiveView {
         }
     }
 
-    fn visit(&mut self, el: &IUIAutomationElement, under_password: bool, depth: usize, collect_all: bool) {
+    fn visit(
+        &mut self,
+        el: &IUIAutomationElement,
+        under_password: bool,
+        depth: usize,
+        collect_all: bool,
+    ) {
         if depth >= MAX_DEPTH
             || self.visited >= MAX_NODES
             || self.started.elapsed() >= WALK_BUDGET
@@ -440,7 +514,6 @@ impl ActiveView {
         if !self.is_active() {
             return false;
         }
-        // Re-read the active foreground window cache just before invoking so stale elements never activate.
         // SAFETY: foreground HWND already verified as owned by `self.owner_pid`.
         let Ok(root) = (unsafe { self.uia.ElementFromHandleBuildCache(self.hwnd, &self.cache) }) else {
             return false;
@@ -484,16 +557,115 @@ impl ActiveView {
             {
                 return p.Expand().is_ok();
             }
-            if let Ok(p) = fresh
-                .GetCurrentPatternAs::<IUIAutomationLegacyIAccessiblePattern>(
-                    UIA_LegacyIAccessiblePatternId,
-                )
-            {
+            if let Ok(p) = fresh.GetCurrentPatternAs::<IUIAutomationLegacyIAccessiblePattern>(
+                UIA_LegacyIAccessiblePatternId,
+            ) {
                 if p.CurrentDefaultAction().is_ok_and(|a| !a.is_empty()) {
                     return p.DoDefaultAction().is_ok();
                 }
             }
             false
+        }
+    }
+
+    /// Directly set text on the focused non-password UIA ValuePattern control (no clipboard or SendInput).
+    pub fn set_focused_value(&self, value: &str) -> bool {
+        if !self.is_active() {
+            return false;
+        }
+        // SAFETY: resolve active thread focus HWND via GetGUIThreadInfo and verify ownership before SetValue.
+        unsafe {
+            let thread = GetWindowThreadProcessId(self.hwnd, None);
+            let mut gui = GUITHREADINFO {
+                cbSize: size_of::<GUITHREADINFO>() as u32,
+                ..Default::default()
+            };
+            let focus_hwnd =
+                if GetGUIThreadInfo(thread, &mut gui).is_ok() && !gui.hwndFocus.0.is_null() {
+                    gui.hwndFocus
+                } else {
+                    self.hwnd
+                };
+            if focus_hwnd.0.is_null()
+                || (pid_of(focus_hwnd) != self.owner_pid
+                    && GetAncestor(focus_hwnd, GA_ROOT) != self.hwnd)
+            {
+                return false;
+            }
+            let Ok(focused) = self.uia.ElementFromHandleBuildCache(focus_hwnd, &self.cache) else {
+                return false;
+            };
+            let pid = focused.CachedProcessId().unwrap_or(0) as u32;
+            let password = focused.CachedIsPassword().map(|b| b.as_bool()).unwrap_or(true);
+            let enabled = focused.CachedIsEnabled().map(|b| b.as_bool()).unwrap_or(false);
+            let ctype = focused.CachedControlType().map(|c| c.0).unwrap_or(0);
+            if pid == 0 || pid == self.self_pid || password || !enabled || !is_field(ctype) {
+                return false;
+            }
+            let Ok(pattern) =
+                focused.GetCurrentPatternAs::<IUIAutomationValuePattern>(UIA_ValuePatternId)
+            else {
+                return false;
+            };
+            if pattern.CurrentIsReadOnly().map(|b| b.as_bool()).unwrap_or(true) {
+                return false;
+            }
+            pattern.SetValue(&BSTR::from(value)).is_ok()
+        }
+    }
+
+    /// Send click messages directly to window under `(x, y)` without moving physical cursor.
+    pub fn bg_click(&self, x: i32, y: i32) -> bool {
+        if !self.point_in_owner(x, y) {
+            return false;
+        }
+        // SAFETY: WindowFromPoint + ownership checked; PostMessageW delivers client click coordinates.
+        unsafe {
+            let hit = WindowFromPoint(POINT { x, y });
+            if hit.0.is_null()
+                || (pid_of(hit) != self.owner_pid && GetAncestor(hit, GA_ROOT) != self.hwnd)
+            {
+                return false;
+            }
+            let mut client = POINT { x, y };
+            if !ScreenToClient(hit, &mut client).as_bool() {
+                return false;
+            }
+            let lparam = ((client.y & 0xffff) as isize) << 16 | ((client.x & 0xffff) as isize);
+            PostMessageW(Some(hit), WM_LBUTTONDOWN, WPARAM(1), LPARAM(lparam)).is_ok()
+                && PostMessageW(Some(hit), WM_LBUTTONUP, WPARAM(0), LPARAM(lparam)).is_ok()
+        }
+    }
+
+    /// Post WM_CHAR directly to the target window's focus control without touching keyboard/clipboard.
+    pub fn bg_text(&self, text: &str) -> bool {
+        if !self.is_active() {
+            return false;
+        }
+        // SAFETY: find active thread's focus/caret window verified under `self.hwnd`.
+        unsafe {
+            let thread = GetWindowThreadProcessId(self.hwnd, None);
+            let mut gui = GUITHREADINFO {
+                cbSize: size_of::<GUITHREADINFO>() as u32,
+                ..Default::default()
+            };
+            let target = if GetGUIThreadInfo(thread, &mut gui).is_ok() && !gui.hwndFocus.0.is_null()
+            {
+                gui.hwndFocus
+            } else {
+                self.hwnd
+            };
+            if target.0.is_null()
+                || (pid_of(target) != self.owner_pid && GetAncestor(target, GA_ROOT) != self.hwnd)
+            {
+                return false;
+            }
+            for unit in text.encode_utf16() {
+                if PostMessageW(Some(target), WM_CHAR, WPARAM(unit as usize), LPARAM(0)).is_err() {
+                    return false;
+                }
+            }
+            true
         }
     }
 }

@@ -43,6 +43,13 @@ const services = [
       },
       {
         connection: "gemini",
+        id: "gemini-live-duplex-1",
+        name: "Gemini Live Duplex",
+        detail: "Follows along live. Your voice and screen go to Google.",
+        live: true,
+      },
+      {
+        connection: "gemini",
         id: "gemini-3.8-live",
         name: "Gemini 3.8 Live",
         detail: "The earlier version. Also hears you directly.",

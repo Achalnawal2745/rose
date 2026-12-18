@@ -55,9 +55,10 @@ jobs:
           cd dist
           cp Rose-*-win-x64-Setup.exe Rose-Windows-Setup.exe
           cp Rose-*-win-x64.zip Rose-Windows-Portable.zip
+          sha256sum Rose-Windows-Setup.exe Rose-Windows-Portable.zip > SHA256SUMS.txt
           gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" --clobber \
             Rose-*-win-x64-Setup.exe Rose-*-win-x64-Setup.exe.blockmap latest.yml \
-            Rose-*-win-x64.zip Rose-Windows-Setup.exe Rose-Windows-Portable.zip
+            Rose-*-win-x64.zip Rose-Windows-Setup.exe Rose-Windows-Portable.zip SHA256SUMS.txt
 
   mac:
     needs: release
