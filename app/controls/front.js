@@ -1,5 +1,6 @@
 // Names the app that will receive a key or click. Rose uses this to tell a
 // search field from a terminal or a chat. It stays on this computer.
+const { setTimeout: wait } = require("node:timers/promises");
 let read;
 function mac() {
   const ffi = require("koffi");
@@ -11,6 +12,7 @@ function mac() {
   const text = lib.func("objc_msgSend", "const char *", ["void *", "void *"]);
   const number = lib.func("objc_msgSend", "int", ["void *", "void *"]);
   const pid = name("processIdentifier");
+  const bundle = name("bundleURL");
   const workspace = send(find("NSWorkspace"), name("sharedWorkspace"));
   const string = (object, key) => {
     const value = object && send(object, name(key));
@@ -20,7 +22,12 @@ function mac() {
     const app = send(workspace, name("frontmostApplication"));
     const id = string(app, "bundleIdentifier");
     return id
-      ? { id, name: string(app, "localizedName"), pid: number(app, pid) }
+      ? {
+          id,
+          name: string(app, "localizedName"),
+          file: string(send(app, bundle), "lastPathComponent"),
+          pid: number(app, pid),
+        }
       : null;
   };
 }
@@ -117,6 +124,33 @@ async function settledWindow(read, expected, delay) {
   }
   return now;
 }
+// The front window's title, read only to tell apps apart that share one
+// process on Windows, such as Calculator inside ApplicationFrameHost. It is
+// never logged or sent anywhere.
+let readTitle;
+function frontTitle(platform = process.platform) {
+  if (platform !== "win32") return "";
+  try {
+    if (!readTitle) {
+      const ffi = require("koffi");
+      const user = ffi.load("user32.dll");
+      const active = user.func("void *GetForegroundWindow()");
+      const text = user.func(
+        "int GetWindowTextW(void *, _Out_ uint16_t *, int)",
+      );
+      readTitle = () => {
+        const window = active();
+        if (!window) return "";
+        const out = new Uint16Array(256);
+        const size = text(window, out, out.length);
+        return size > 0 ? String.fromCharCode(...out.subarray(0, size)) : "";
+      };
+    }
+    return readTitle();
+  } catch {
+    return "";
+  }
+}
 // Null means unknown. The caller asks first in that case.
 function frontApp(platform = process.platform) {
   try {
@@ -131,4 +165,53 @@ function frontApp(platform = process.platform) {
     return null;
   }
 }
-module.exports = { frontApp, frontWindow, settledWindow };
+// macOS brings Rose forward when somebody clicks in one of its windows, even
+// in one that can't take the keyboard. After “Allow”, the keys would then go to
+// the bar. Give them back to the app the person was in.
+function bringForward(pid) {
+  const ffi = require("koffi");
+  const lib = ffi.load("/usr/lib/libobjc.A.dylib");
+  const find = lib.func("void *objc_getClass(const char *)");
+  const name = lib.func("void *sel_registerName(const char *)");
+  const get = lib.func("objc_msgSend", "void *", ["void *", "void *", "int"]);
+  const activate = lib.func("objc_msgSend", "bool", [
+    "void *",
+    "void *",
+    "uint64_t",
+  ]);
+  const app = get(
+    find("NSRunningApplication"),
+    name("runningApplicationWithProcessIdentifier:"),
+    pid,
+  );
+  if (app) activate(app, name("activateWithOptions:"), 0);
+}
+function keepFront({
+  read = frontApp,
+  activate = bringForward,
+  own = process.pid,
+  delay = wait,
+} = {}) {
+  let last = null;
+  const look = () => {
+    const app = read();
+    if (app?.pid && app.pid !== own) last = app.pid;
+  };
+  look();
+  const timer = setInterval(look, 100);
+  const stop = () => clearInterval(timer);
+  return {
+    stop,
+    async restore(signal) {
+      stop();
+      for (let i = 0, calm = 0; i < 40 && calm < 8; i++) {
+        if (signal.aborted) return;
+        const forward = read()?.pid === own;
+        calm = forward ? 0 : calm + 1;
+        if (forward && last) activate(last);
+        await delay(20);
+      }
+    },
+  };
+}
+module.exports = { keepFront, frontApp, frontTitle, frontWindow, settledWindow };

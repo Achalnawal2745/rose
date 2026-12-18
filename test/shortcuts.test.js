@@ -20,10 +20,7 @@ test("allow only named folders and apps, including polite spoken requests", () =
     ["Open my documents", "documents"],
     ["Could you open pictures, please?", "pictures"],
     ["Please can you open Chrome?", "chrome"],
-    [
-      "Hey Rose, please could you please open my Downloads folder",
-      "downloads",
-    ],
+    ["Hey Rose, please could you please open my Downloads folder", "downloads"],
     ["open videos", "videos"],
     ["Open Safari", "browser"],
     ["open Google Chrome", "chrome"],
@@ -192,7 +189,7 @@ test("normalizeShortcut keeps every component, leaving empty ones invalid", () =
     ["a+b", "a+b"],
   ])
     assert.equal(normalizeShortcut(value), normalized, value);
-  for (const text of ["f5", "shift", "ctrl+--help", "__proto__", "plus"])
+  for (const text of ["f5", "shift", "ctrl+--help", "__proto__"])
     assert.throws(
       () => validate([{ action: "press", text }]),
       /Unsupported shortcut/,
@@ -225,8 +222,22 @@ test("press commands accept key aliases and stay strict about non-chords", () =>
   for (const input of ["press enter then click", "press shift", "press f5"])
     assert.equal(local(input), undefined, input);
 });
+test("a pressed symbol or sum is typed, and plus means the keypad add key", () => {
+  assert.deepEqual(validate([{ action: "press", text: "plus" }]), [
+    { action: "press", text: "add" },
+  ]);
+  for (const text of ["+", "8*5", "8 + 5 =", "*"])
+    assert.equal(
+      validate([{ action: "press", text }])[0].action,
+      text === "*" ? "press" : "type",
+      text,
+    );
+  assert.deepEqual(validate([{ action: "press", text: "numpad8" }]), [
+    { action: "press", text: "8" },
+  ]);
+});
 test("malformed plus spellings are rejected by local, validate and batches", () => {
-  for (const text of ["+delete", "ctrl++a", "ctrl+enter+", "plus", "+"]) {
+  for (const text of ["+delete", "ctrl++a", "ctrl+enter+"]) {
     assert.equal(local("press " + text), undefined, text);
     assert.throws(
       () => validate([{ action: "press", text }]),
@@ -508,7 +519,10 @@ test("instant offline grammar handles page scrolling, repeat-scroll, and browser
   assert.deepEqual(half, { action: "scroll", dy: -425 });
   commands.completed(half);
   time += 2000;
-  assert.deepEqual(commands.match("again", "en"), { action: "scroll", dy: -425 });
+  assert.deepEqual(commands.match("again", "en"), {
+    action: "scroll",
+    dy: -425,
+  });
   commands.completed({ action: "scroll", dy: -850 });
   time += 3000;
   assert.deepEqual(commands.match("another page", "en"), {
@@ -523,7 +537,10 @@ test("instant offline grammar handles page scrolling, repeat-scroll, and browser
     action: "press",
     text: "primary+z",
   });
-  assert.equal(commands.match("reload", "en", { id: "notepad.exe" }), undefined);
+  assert.equal(
+    commands.match("reload", "en", { id: "notepad.exe" }),
+    undefined,
+  );
   assert.deepEqual(commands.match("reload", "en", { id: "chrome.exe" }), {
     action: "press",
     text: "primary+r",
@@ -536,11 +553,41 @@ test("instant offline grammar handles page scrolling, repeat-scroll, and browser
 
 test("validate accepts rich guide overlay primitives and rejects invalid strokes", () => {
   const valid = validate([
-    { action: "circle", x: 500, y: 400, r: 45, id: "c1", color: "#ff4757", keep: true, effect: "none" },
+    {
+      action: "circle",
+      x: 500,
+      y: 400,
+      r: 45,
+      id: "c1",
+      color: "#ff4757",
+      keep: true,
+      effect: "none",
+    },
     { action: "arrow", x: 100, y: 100, x2: 300, y2: 260, effect: "none" },
-    { action: "step", step: 1, x: 200, y: 200, text: "Click Save", effect: "none" },
-    { action: "pen", points: [[10, 10], [30, 40], [60, 50]], effect: "none" },
-    { action: "answer", x: 50, y: 50, text: "## Done\n- Checked", effect: "none" },
+    {
+      action: "step",
+      step: 1,
+      x: 200,
+      y: 200,
+      text: "Click Save",
+      effect: "none",
+    },
+    {
+      action: "pen",
+      points: [
+        [10, 10],
+        [30, 40],
+        [60, 50],
+      ],
+      effect: "none",
+    },
+    {
+      action: "answer",
+      x: 50,
+      y: 50,
+      text: "## Done\n- Checked",
+      effect: "none",
+    },
     { action: "erase", id: "c1", effect: "none" },
   ]);
   assert.equal(valid.length, 6);

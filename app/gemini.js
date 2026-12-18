@@ -241,7 +241,8 @@ class Gemini {
           this.ready = true;
           this.finishConnect = null;
           this.screen = new ScreenStream(
-            this.frame,
+            // Whether somebody asked for something, or it's only listening.
+            (background) => this.frame(background, !!this.turn),
             (data) => this.send(this.wire.image(data)),
             (e) => fail(e.message),
           );
@@ -344,8 +345,14 @@ class Gemini {
       .replace(/[.!?]+$/, "")
       .trim();
     const step = local(text, this.language);
+    // A spoken sum is worked out by Rose, whatever buttons the model meant to
+    // click, so the Calculator and the reply always agree.
     turn.builtin =
-      step?.action === "scroll" || /^press space$/i.test(text) ? step : null;
+      step?.action === "scroll" ||
+      step?.action === "calculate" ||
+      /^press space$/i.test(text)
+        ? step
+        : null;
     turn.target = /^(?:point (?:at|to)|highlight) (?:the )?(.{1,120})$/i.exec(
       text,
     )?.[1];
@@ -484,7 +491,10 @@ class Gemini {
     if (single) {
       const first = batches[0][0];
       if (turn.builtin) {
-        if (first.action !== turn.builtin.action)
+        if (
+          turn.builtin.action !== "calculate" &&
+          first.action !== turn.builtin.action
+        )
           throw Error("Action did not match the spoken command.");
         batches[0] = validate([turn.builtin]);
       } else if (!["label", "box"].includes(first.action)) {
@@ -546,7 +556,13 @@ class Gemini {
         this.turn = null;
         turn.controller.abort();
         clearTimeout(this.timer);
-        this.done(turn.target ? "Marked · " + turn.target : "Done");
+        this.done(
+          turn.target
+            ? "Marked · " + turn.target
+            : turn.builtin?.action === "calculate"
+              ? results[0]?.response.output || "Done"
+              : "Done",
+        );
         this.renewIfIdle();
         return;
       }

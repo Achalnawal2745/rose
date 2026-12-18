@@ -7,15 +7,30 @@ const {
   nativeImage,
 } = require("electron");
 const { question } = require("./question");
-const { everywhere } = require("../visibility");
+const { everywhere, onTop } = require("../visibility");
 const logger = require("../logger");
 
 // Compare the same patch of the proposed and current view. This catches a
 // moving target even when the app offers no usable accessibility metadata.
-function region(frame, step, marker) {
+// `area` is the place that gets the keys, in thousandths of the screen like a
+// step. Its edge is included, where a ring or a warning would be drawn.
+const edge = 4;
+function region(frame, step, marker, area) {
   const image = nativeImage.createFromDataURL(frame);
   const { width, height } = image.getSize();
   if (!width || !height) throw Error("Cannot check the current screen.");
+  if (area) {
+    const left = Math.max(0, Math.floor((area.x * width) / 1000) - edge),
+      top = Math.max(0, Math.floor((area.y * height) / 1000) - edge);
+    const right = Math.ceil(((area.x + area.w) * width) / 1000) + edge,
+      bottom = Math.ceil(((area.y + area.h) * height) / 1000) + edge;
+    return image.crop({
+      x: left,
+      y: top,
+      width: Math.min(width, right) - left,
+      height: Math.min(height, bottom) - top,
+    });
+  }
   if (!step.action.includes("click")) return image;
   const w = Math.min(240, width),
     h = Math.min(108, height);
@@ -36,12 +51,16 @@ function region(frame, step, marker) {
 // The captured screen includes our own mouse pointer. `ignore` lists the
 // pointer's area in each picture, as {left, top, right, bottom} from 0 to
 // 1000, so moving onto a target never looks like the target changing.
-function patchMatches(old, current, step, ignore = []) {
+function patchMatches(old, current, step, ignore = [], area) {
   if (!old || !current) return false;
+  if (!Array.isArray(ignore)) {
+    if (area === undefined) area = ignore;
+    ignore = [];
+  }
   if (old === current) return !nativeImage.createFromDataURL(old).isEmpty();
   const origin = {};
-  const a = region(old, step, origin),
-    b = region(current, step);
+  const a = region(old, step, origin, area),
+    b = region(current, step, null, area);
   const size = a.getSize(),
     other = b.getSize();
   if (size.width !== other.width || size.height !== other.height) return false;
@@ -65,8 +84,12 @@ function patchMatches(old, current, step, ignore = []) {
   const skip = (x, y) =>
     boxes.some((r) => x >= r.left && x < r.right && y >= r.top && y < r.bottom);
   // Ignore small JPEG fluctuations and a blinking caret, not a new button.
+  // A text box is small, so it gets what a click's patch gets: 78 pixels.
   let different = 0;
-  const limit = Math.min(320, Math.ceil((first.length / 4) * 0.003));
+  const limit = Math.min(
+    320,
+    Math.max(area ? 78 : 0, Math.ceil((first.length / 4) * 0.003)),
+  );
   for (let i = 0; i < first.length; i += 4) {
     if (
       Math.abs(first[i] - second[i]) +
@@ -132,6 +155,7 @@ function approve(
     anchor,
     globalKeys = true,
     listen: listener,
+    onClick,
     onShortcut,
     onVisible,
     onEnd,
@@ -187,6 +211,7 @@ function approve(
       event.senderFrame === panel.webContents.mainFrame;
     const respond = (event, answer) => {
       if (!trusted(event)) return;
+      onClick?.(answer === true);
       if (answer === "stop") {
         finish(false, "stop");
         onStop?.();
@@ -271,7 +296,7 @@ function approve(
     });
     panel.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
     panel.webContents.on("will-navigate", (e) => e.preventDefault());
-    panel.setAlwaysOnTop(true, "pop-up-menu");
+    onTop(panel);
     everywhere(panel);
     logger.info("review", `opening title="${words.title}"`);
     panel

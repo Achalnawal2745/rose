@@ -18,13 +18,17 @@ pub mod control_type {
 pub struct Request {
     /// When present, rose-win runs in persistent NDJSON daemon mode and echoes `id`.
     pub id: Option<u64>,
-    #[serde(rename = "self")]
+    #[serde(default, rename = "self")]
     pub self_pid: u32,
     pub window: Option<String>,
     pub x: Option<i32>,
     pub y: Option<i32>,
     #[serde(default)]
     pub press: bool,
+    #[serde(default)]
+    pub focus: bool,
+    #[serde(default)]
+    pub follow: bool,
     #[serde(default)]
     pub capture: bool,
     #[serde(default)]
@@ -75,6 +79,23 @@ pub struct CaptureResponse {
 pub struct GuardResponse {
     pub holding_modifier: bool,
     pub released: bool,
+}
+
+#[derive(Debug, Serialize)]
+pub struct PlaceInfo {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub id: Option<String>,
+    pub x: f64,
+    pub y: f64,
+    pub width: f64,
+    pub height: f64,
+}
+
+#[derive(Debug, Serialize)]
+pub struct FocusResponse {
+    pub window: String,
+    pub frame: Option<PlaceInfo>,
+    pub field: Option<PlaceInfo>,
 }
 
 #[derive(Debug, Serialize)]

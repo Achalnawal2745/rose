@@ -147,6 +147,21 @@ const editing =
 const commands =
   /^(?:primary|ctrl|alt|shift)(?:\+(?:primary|ctrl|alt|shift))?\+(?:tab|left|right|up|down|home|end|pageup|pagedown|[a-z0-9,./=[\]-])$/i;
 
+// Return/Paste or dangerous Windows shell obfuscation/commands need review.
+const invisibleMarks = /[\u00ad\u034f\u061c\u180e\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufeff\p{Mn}]/gu;
+const windowsObfuscatedShell =
+  /%comspec%|\$env:comspec|\bcmd(?:\.exe)?\s+\/[ck]\b|\b(?:powershell|pwsh)(?:\.exe)?\b[^\r\n]*\s-(?:e|en|enc|enco|encod|encode|encoded|encodedcommand)\b|\b(?:invoke-expression|iex)\b(?:\s*[\(\$]|[^\S\r\n]+['"`\w-])|\[scriptblock\]::create\b|\b(?:start-process|saps)\b[^\r\n]*(?:-verb\s+runas|-enc|-windowstyle\s+hidden|\bcmd\b|\bpowershell\b|\bpwsh\b)|\bset-mppreference\b|\breg(?:\.exe)?\s+delete\b|\bvssadmin(?:\.exe)?\s+delete\b|\bdiskpart(?:\.exe)?\b|\bbcdedit(?:\.exe)?\b/i;
+
+function shellDanger(text) {
+  if (typeof text !== "string" || !text) return false;
+  const cleaned = text.replace(invisibleMarks, "");
+  const unescaped = cleaned.replace(/[\^`]/g, "");
+  return (
+    windowsObfuscatedShell.test(cleaned) ||
+    windowsObfuscatedShell.test(unescaped)
+  );
+}
+
 // Return and Space press whatever is focused, so they need to know where.
 function submits(step, app) {
   if (!app) return "unknown";
@@ -192,8 +207,10 @@ function cost(step, { item, app, platform = process.platform } = {}) {
     else if (!item && step.effect !== "none") found.push("unknown");
   }
   if (action === "press") found.push(key(step, app, platform));
-  if (action === "type" && /[\r\n]/.test(step.text))
-    found.push(submits(step, app));
+  if (action === "type") {
+    if (shellDanger(step.text)) found.push("run");
+    if (/[\r\n]/.test(step.text)) found.push(submits(step, app));
+  }
   return (
     order.find((kind) => found.includes(kind)) ||
     (found.includes("unknown") ? "unknown" : null)
@@ -208,4 +225,4 @@ function needsHand(step, kind, item) {
     (step.action.includes("click") && !item)
   );
 }
-module.exports = { cost, effects, named, needsHand };
+module.exports = { cost, effects, named, needsHand, shellDanger };

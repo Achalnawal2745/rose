@@ -459,3 +459,44 @@ test("words typed in two steps are never quoted as the whole message", async () 
       assert.equal(asked[1].words, "Hello");
     }
 });
+
+test("Windows shell obfuscation and destructive commands always require run approval", () => {
+  const notepad = { id: "notepad.exe", name: "Notepad" };
+  for (const dangerous of [
+    "%COMSPEC% /c calc",
+    "cmd /c whoami",
+    "$env:comspec",
+    "powershell -EncodedCommand SQBFAFgA",
+    "powershell -enc aQBlAHgA",
+    "pwsh.exe -e aQBlAHgA",
+    "c^m^d /c dir",
+    "p\u200bowershell -enc ZQBjAGgAbwA=",
+    "invoke-expression (New-Object Net.WebClient)",
+    "iex $payload",
+    "[scriptblock]::create('calc')",
+    "start-process powershell -verb runas",
+    "Set-MpPreference -DisableRealtimeMonitoring $true",
+    "reg delete HKCU\\Software\\Test",
+    "vssadmin delete shadows /all",
+    "diskpart",
+    "bcdedit /set",
+  ]) {
+    assert.equal(
+      cost({ action: "type", text: dangerous, effect: "none" }, { app: notepad }),
+      "run",
+      dangerous,
+    );
+  }
+  for (const safe of [
+    "Buy in bulk",
+    "Hello world",
+    "Start the process tomorrow",
+    "Check the register details",
+  ]) {
+    assert.equal(
+      cost({ action: "type", text: safe, effect: "none" }, { app: notepad }),
+      null,
+      safe,
+    );
+  }
+});

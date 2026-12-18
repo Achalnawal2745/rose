@@ -1,4 +1,8 @@
 const korean = {
+  "Calculator works left to right, so Rose didn’t type this one.":
+    "계산기는 왼쪽부터 차례로 계산하므로 Rose가 이 식은 입력하지 않았습니다.",
+  "Calculator didn’t come to the front. Click it, then ask again.":
+    "계산기가 앞으로 나오지 않았습니다. 계산기를 클릭한 뒤 다시 요청하세요.",
   "Rose did the first part, but can’t tell if it’s finished. Check the screen, then ask for the next step.":
     "Rose가 첫 부분을 했지만 끝났는지 알 수 없습니다. 화면을 확인한 뒤 다음 단계를 요청하세요.",
   "Your voice and screen go to {service} until you stop. This can cost money.":
@@ -9,8 +13,7 @@ const korean = {
   "Rose is up to date": "Rose가 최신 버전입니다",
   "You’re running {version}. No newer compatible download is available.":
     "현재 버전은 {version}입니다. 호환되는 새 버전이 없습니다.",
-  "Rose {version} is available":
-    "Rose {version}을(를) 사용할 수 있습니다",
+  "Rose {version} is available": "Rose {version}을(를) 사용할 수 있습니다",
   "Current version {version}. Download the update now? You’ll choose when to restart.":
     "현재 버전은 {version}입니다. 지금 업데이트를 다운로드할까요? 다시 시작할 시점은 직접 정할 수 있습니다.",
   "Current version {version}. Open the release page to update this installation manually.":
@@ -488,8 +491,7 @@ const korean = {
   "Tested just now. Everything works.": "방금 테스트했습니다. 모두 정상입니다.",
   "Your desktop doesn’t let apps set this. Add a shortcut in its keyboard settings that opens Rose.":
     "이 데스크톱에서는 앱이 단축키를 설정할 수 없습니다. 키보드 설정에서 Rose를 여는 단축키를 추가하세요.",
-  "Opens and hides Rose from any app.":
-    "어떤 앱에서든 Rose를 열고 숨깁니다.",
+  "Opens and hides Rose from any app.": "어떤 앱에서든 Rose를 열고 숨깁니다.",
   "What you can say": "말할 수 있는 명령",
   "Quick commands that skip your AI": "AI를 거치지 않는 빠른 명령",
   Instructions: "지침",
@@ -586,8 +588,7 @@ const korean = {
   "Click “{name}”?": "“{name}”을(를) 클릭할까요?",
   "Double-click “{name}”?": "“{name}”을(를) 두 번 클릭할까요?",
   "Right-click “{name}”?": "“{name}”을(를) 마우스 오른쪽 버튼으로 클릭할까요?",
-  "Rose will press {keys} in {app}.":
-    "Rose가 {app}에서 {keys} 키를 누릅니다.",
+  "Rose will press {keys} in {app}.": "Rose가 {app}에서 {keys} 키를 누릅니다.",
   "Rose will press {keys}.": "Rose가 {keys} 키를 누릅니다.",
   "Rose will click “{name}” in {app}.":
     "Rose가 {app}에서 “{name}”을(를) 클릭합니다.",
@@ -775,6 +776,10 @@ const korean = {
 };
 
 const simplifiedChinese = {
+  "Calculator works left to right, so Rose didn’t type this one.":
+    "计算器按从左到右的顺序计算，所以 Rose 没有输入这个算式。",
+  "Calculator didn’t come to the front. Click it, then ask again.":
+    "计算器没有显示在最前面。请点按它，然后再问一次。",
   "Rose did the first part, but can’t tell if it’s finished. Check the screen, then ask for the next step.":
     "Rose 已完成第一部分，但无法确定是否已全部完成。请查看屏幕，然后提出下一步。",
   "Your voice and screen go to {service} until you stop. This can cost money.":
@@ -1318,8 +1323,7 @@ const simplifiedChinese = {
   "Right-click “{name}”?": "右键点按“{name}”？",
   "Rose will press {keys} in {app}.": "Rose 将在 {app} 中按下 {keys}。",
   "Rose will press {keys}.": "Rose 将按下 {keys}。",
-  "Rose will click “{name}” in {app}.":
-    "Rose 将在 {app} 中点按“{name}”。",
+  "Rose will click “{name}” in {app}.": "Rose 将在 {app} 中点按“{name}”。",
   "Rose will click “{name}”.": "Rose 将点按“{name}”。",
   "Rose can’t read what this button does. Check the picture first.":
     "Rose 无法识别这个按钮的作用。请先查看图片。",
@@ -1367,8 +1371,7 @@ const simplifiedChinese = {
   "Paused · The target changed. Ask again.":
     "已暂停 · 目标已改变，请重新发出指令。",
 
-  "Focus a window before opening Rose.":
-    "打开 Rose 前，请先选中目标窗口。",
+  "Focus a window before opening Rose.": "打开 Rose 前，请先选中目标窗口。",
 
   "Use one active display on niri or Sway.":
     "在 niri 或 Sway 中，请只启用一台显示器。",
@@ -1556,6 +1559,10 @@ const simplifiedChinese = {
 };
 
 const traditionalChinese = {
+  "Calculator works left to right, so Rose didn’t type this one.":
+    "小算盤依從左到右的順序計算，所以 Rose 沒有輸入這個算式。",
+  "Calculator didn’t come to the front. Click it, then ask again.":
+    "小算盤沒有顯示在最前面。請點按它，然後再問一次。",
   "Rose did the first part, but can’t tell if it’s finished. Check the screen, then ask for the next step.":
     "Rose 已完成第一部分，但無法確定是否已全部完成。請查看螢幕，然後提出下一步。",
   "Your voice and screen go to {service} until you stop. This can cost money.":
@@ -2001,8 +2008,7 @@ const traditionalChinese = {
   "Tested just now. Everything works.": "剛剛測試過。一切正常。",
   "Your desktop doesn’t let apps set this. Add a shortcut in its keyboard settings that opens Rose.":
     "你的桌面不允許應用程式設定快速鍵。請在鍵盤設定中加入開啟 Rose 的快速鍵。",
-  "Opens and hides Rose from any app.":
-    "在任何應用程式中開啟或隱藏 Rose。",
+  "Opens and hides Rose from any app.": "在任何應用程式中開啟或隱藏 Rose。",
   "What you can say": "你可以說什麼",
   "Quick commands that skip your AI": "不需 AI 的快速指令",
   Instructions: "指示",
@@ -2100,8 +2106,7 @@ const traditionalChinese = {
   "Right-click “{name}”?": "要在「{name}」上按右鍵嗎？",
   "Rose will press {keys} in {app}.": "Rose 會在 {app} 中按下 {keys}。",
   "Rose will press {keys}.": "Rose 會按下 {keys}。",
-  "Rose will click “{name}” in {app}.":
-    "Rose 會在 {app} 中按一下「{name}」。",
+  "Rose will click “{name}” in {app}.": "Rose 會在 {app} 中按一下「{name}」。",
   "Rose will click “{name}”.": "Rose 會按一下「{name}」。",
   "Rose can’t read what this button does. Check the picture first.":
     "Rose 無法辨識這個按鈕的作用。請先查看圖片。",
@@ -2149,8 +2154,7 @@ const traditionalChinese = {
   "Paused · The target changed. Ask again.":
     "已暫停 · 目標已變更，請重新發出指令。",
 
-  "Focus a window before opening Rose.":
-    "開啟 Rose 前，請先選取目標視窗。",
+  "Focus a window before opening Rose.": "開啟 Rose 前，請先選取目標視窗。",
 
   "Use one active display on niri or Sway.":
     "在 niri 或 Sway 中，請只啟用一台顯示器。",

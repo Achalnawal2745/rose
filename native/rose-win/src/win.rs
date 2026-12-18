@@ -34,8 +34,8 @@ use windows::Win32::UI::WindowsAndMessaging::{
 use windows::core::{BSTR, PWSTR};
 
 use crate::protocol::{
-    ControlInfo, Response, app_matches, control_identity, filetime_ticks, is_excluded, is_field,
-    is_window_eligible, role_name, sha256_hex, should_activate,
+    ControlInfo, FocusResponse, PlaceInfo, Response, app_matches, control_identity, filetime_ticks,
+    is_excluded, is_field, is_window_eligible, role_name, sha256_hex, should_activate,
 };
 
 const MAX_CONTROLS: usize = 96;
@@ -491,6 +491,73 @@ impl ActiveView {
         Response {
             window: self.window_token.clone(),
             controls: self.items.iter().map(|it| it.info.clone()).collect(),
+        }
+    }
+
+    /// Window token + frame rectangle + focused child control box (opaque ID only).
+    pub fn focus_info(&self) -> FocusResponse {
+        let fw = (self.win_rect.right - self.win_rect.left) as f64;
+        let fh = (self.win_rect.bottom - self.win_rect.top) as f64;
+        let frame = (fw >= 1.0 && fh >= 1.0).then_some(PlaceInfo {
+            id: None,
+            x: self.win_rect.left as f64,
+            y: self.win_rect.top as f64,
+            width: fw,
+            height: fh,
+        });
+        // SAFETY: query UIA focused element using initialized COM + cache request.
+        let field = unsafe {
+            self.uia
+                .GetFocusedElementBuildCache(&self.cache)
+                .ok()
+                .and_then(|focused| {
+                    let pid = focused.CachedProcessId().unwrap_or(0) as u32;
+                    let enabled = focused.CachedIsEnabled().map(|b| b.as_bool()).unwrap_or(false);
+                    if pid == 0 || pid == self.self_pid || !enabled {
+                        return None;
+                    }
+                    let r = focused.CachedBoundingRectangle().ok()?;
+                    let w = (r.right - r.left) as f64;
+                    let h = (r.bottom - r.top) as f64;
+                    if w < 1.0
+                        || h < 1.0
+                        || (r.left == self.win_rect.left
+                            && r.top == self.win_rect.top
+                            && r.right == self.win_rect.right
+                            && r.bottom == self.win_rect.bottom)
+                    {
+                        return None;
+                    }
+                    let ctype = focused.CachedControlType().map(|c| c.0).unwrap_or(0);
+                    let auto_id = focused
+                        .CachedAutomationId()
+                        .map(|s| s.to_string())
+                        .unwrap_or_default();
+                    let name = focused
+                        .CachedName()
+                        .map(|s| s.to_string())
+                        .unwrap_or_default();
+                    let id = control_identity(
+                        pid,
+                        ctype,
+                        "focus",
+                        &auto_id,
+                        name.trim(),
+                        [r.left as i64, r.top as i64, w as i64, h as i64],
+                    );
+                    Some(PlaceInfo {
+                        id: Some(id),
+                        x: r.left as f64,
+                        y: r.top as f64,
+                        width: w,
+                        height: h,
+                    })
+                })
+        };
+        FocusResponse {
+            window: self.window_token.clone(),
+            frame,
+            field,
         }
     }
 

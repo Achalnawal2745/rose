@@ -344,6 +344,16 @@ function createSession({
       });
     }
     const step = shortcuts.match(text, language);
+    // The terminal client answers sums itself and leaves the Calculator alone.
+    if (step?.action === "calculate") {
+      let answer;
+      try {
+        answer = require("../calculator").plan(step.expression).answer;
+      } catch (e) {
+        return settle(request, { ok: false, message: e.message });
+      }
+      return settle(request, { ok: true, text: answer });
+    }
     if (step) {
       const result = await callbacks.act([step], true);
       if (request !== current) return;

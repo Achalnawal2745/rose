@@ -135,6 +135,11 @@ fn main() {
                 }
             }
 
+            if req.follow && req.self_pid == 0 {
+                reply_ok!(Option::<protocol::FocusResponse>::None);
+                continue;
+            }
+
             let mut view = match win::ActiveView::init(
                 req.self_pid,
                 req.private_app.as_deref(),
@@ -143,6 +148,11 @@ fn main() {
                 Ok(v) => v,
                 Err(e) => reply_err!(e),
             };
+
+            if req.focus {
+                reply_ok!(view.focus_info());
+                continue;
+            }
 
             if let Some(value) = req.set_value.as_deref() {
                 if held.human_holding_modifier() {

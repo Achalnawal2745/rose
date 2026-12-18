@@ -2,6 +2,7 @@ const { quickCommand } = require("./languages");
 const { shortcut } = require("./shortcuts");
 const { windowsApps } = require("./windows-apps");
 const logger = require("./logger");
+const { parse: calculation, expression: arithmetic } = require("./calculator");
 const folders = ["desktop", "downloads", "documents", "pictures", "videos"];
 const programs = {
   calendar: ["Calendar", "outlookcal:"],
@@ -111,10 +112,24 @@ const aliasKeys = {
   "*": "multiply",
   asterisk: "multiply",
   times: "multiply",
+  plus: "add",
+  "numpad+": "add",
+  "numpad-": "subtract",
+  "numpad*": "multiply",
+  "numpad/": "divide",
   numpad_multiply: "multiply",
   numpad_add: "add",
   numpad_subtract: "subtract",
   numpad_divide: "divide",
+  numpad_decimal: ".",
+  decimal: ".",
+  ...Object.fromEntries(
+    Array.from({ length: 10 }, (_, i) => [
+      ["numpad" + i, String(i)],
+      ["numpad_" + i, String(i)],
+      ["num" + i, String(i)],
+    ]).flat(),
+  ),
 };
 // Empty components stay in the result so chordOnly and the drivers reject
 // "+delete", "ctrl++a" and "ctrl+enter+" instead of dropping them. A literal
@@ -159,6 +174,14 @@ function local(input, language, platform = process.platform, frontApp = null) {
   if (typed && typed[1].trim()) return { action: "type", text: typed[1] };
   const label = /^label ([\s\S]+)$/i.exec(input.trim());
   if (label) return { action: "label", text: label[1], x: 500, y: 400 };
+  // Arithmetic is worked out locally and keyed into the Calculator.
+  const sum = calculation(withoutCommandPrefix(input.trim()));
+  if (sum)
+    return {
+      action: "calculate",
+      expression: sum.expression,
+      calculator: sum.calculator,
+    };
   if (chineseCommands(language)) {
     if (
       /^(?:打开|打開|开启|開啟) *(?:Google +)?Chrome[。！.!]?$/i.test(
@@ -205,6 +228,19 @@ function local(input, language, platform = process.platform, frontApp = null) {
   return quickCommand(input, language);
 }
 
+// Only exact, single navigation commands can bypass a ChatGPT turn.
+function navigation(step) {
+  return (
+    step?.action === "scroll" ||
+    step?.action === "open" ||
+    step?.action === "calculate" ||
+    (step?.action === "press" &&
+      /^(?:primary\+[0-9tfl=-]|ctrl\+(?:shift\+)?tab|pageup|pagedown|left|right|up|down)$/.test(
+        step.text,
+      ))
+  );
+}
+
 // Resolve a short follow-up only after a successful local scroll. Never infer
 // clicks, target coordinates, or a direction from a model's previous actions.
 class LocalCommands {
@@ -215,8 +251,13 @@ class LocalCommands {
     this.previous = null;
   }
   match(input, language = "auto", frontApp = null) {
-    const previous = this.previous;
+    const step = this.peek(input, language, frontApp);
     this.reset();
+    return step;
+  }
+  // The same answer, without using up the follow-up.
+  peek(input, language = "auto", frontApp = null) {
+    const { previous } = this;
     const s = spoken(input);
     if (previous && this.now() - previous.at < 15000) {
       if (
@@ -363,6 +404,19 @@ function validate(steps) {
   if (!Array.isArray(steps) || !steps.length || steps.length > maxSteps)
     throw Error(`Expected 1–${maxSteps} actions`);
   for (const s of steps) {
+    // "calculate" never comes from the model's tool list, only from local
+    // commands. Its expression is parsed again here and before it runs.
+    if (s?.action === "calculate") {
+      if (
+        typeof s.expression !== "string" ||
+        s.expression.length > 200 ||
+        !arithmetic(s.expression)
+      )
+        throw Error("Rose couldn't read that calculation.");
+      if (steps.length > 1) throw Error("Calculate runs on its own.");
+      s.calculator = s.calculator === true;
+      continue;
+    }
     if (!s || !actions.includes(s.action)) throw Error("Unsupported action");
     const { action: a, x, y, w, h } = s;
     if (
@@ -421,6 +475,14 @@ function validate(steps) {
     if (a === "press") {
       const raw = s.text;
       s.text = normalizeShortcut(s.text);
+      // Models sometimes "press" a symbol or a whole sum, like "+" or "8*5".
+      // Those are characters to type, not shortcuts, so type them instead of
+      // failing the whole request.
+      if (!chordOnly.test(s.text) && /^[0-9+\-*/=.()% ]{1,40}$/.test(raw.trim())) {
+        s.action = "type";
+        s.text = raw.trim();
+        continue;
+      }
       if (!chordOnly.test(s.text)) {
         logger.warn("validate", "Unsupported shortcut: raw=" + raw + " norm=" + s.text);
         throw Error("Unsupported shortcut");
@@ -462,6 +524,7 @@ module.exports = {
   spoken,
   withoutCommandPrefix,
   local,
+  navigation,
   normalizeShortcut,
   LocalCommands,
   programs,
