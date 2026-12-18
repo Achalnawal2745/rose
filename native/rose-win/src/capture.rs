@@ -38,6 +38,8 @@ use windows::Win32::System::WinRT::Graphics::Capture::IGraphicsCaptureItemIntero
 use windows::Win32::UI::WindowsAndMessaging::MONITORINFOF_PRIMARY;
 use windows::core::{BOOL, GUID, Interface, PWSTR, w};
 
+use crate::protocol::{CaptureResponse, sha256_hex};
+
 const FORMAT: DirectXPixelFormat = DirectXPixelFormat::B8G8R8A8UIntNormalized;
 const FIRST_FRAME_WAIT: Duration = Duration::from_millis(1500);
 const MAX_EDGE: u32 = 1440;
@@ -134,74 +136,6 @@ fn to_bgr24(src: &Bgra) -> (u32, Vec<u8>) {
     (stride as u32, out)
 }
 
-fn encode_jpeg(img: &Bgra) -> Result<Vec<u8>, String> {
-    let (stride, rows) = to_bgr24(img);
-    // SAFETY: COM is initialized on MTA; WIC objects are released on drop.
-    unsafe {
-        let factory: IWICImagingFactory =
-            CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER)
-                .map_err(err("wic factory"))?;
-        let stream = CreateStreamOnHGlobal(HGLOBAL::default(), true).map_err(err("stream"))?;
-        let encoder = factory
-            .CreateEncoder(&GUID_ContainerFormatJpeg, std::ptr::null())
-            .map_err(err("encoder"))?;
-        encoder
-            .Initialize(&stream, WICBitmapEncoderNoCache)
-            .map_err(err("encoder init"))?;
-        let mut frame: Option<IWICBitmapFrameEncode> = None;
-        let mut props: Option<IPropertyBag2> = None;
-        encoder
-            .CreateNewFrame(&mut frame, &mut props)
-            .map_err(err("new frame"))?;
-        let frame = frame.ok_or("capture: no wic frame")?;
-        if let Some(props) = &props {
-            let name = w!("ImageQuality");
-            let bag = PROPBAG2 {
-                pstrName: PWSTR(name.as_ptr() as *mut u16),
-                ..Default::default()
-            };
-            let value = VARIANT {
-                Anonymous: VARIANT_0 {
-                    Anonymous: ManuallyDrop::new(VARIANT_0_0 {
-                        vt: VT_R4,
-                        Anonymous: VARIANT_0_0_0 { fltVal: QUALITY },
-                        ..Default::default()
-                    }),
-                },
-            };
-            props.Write(1, &bag, &value).map_err(err("quality"))?;
-        }
-        frame.Initialize(props.as_ref()).map_err(err("frame init"))?;
-        frame.SetSize(img.width, img.height).map_err(err("size"))?;
-        let mut format: GUID = GUID_WICPixelFormat24bppBGR;
-        frame.SetPixelFormat(&mut format).map_err(err("format"))?;
-        if format != GUID_WICPixelFormat24bppBGR {
-            return Err("capture: WIC refused 24-bit BGR".into());
-        }
-        frame
-            .WritePixels(img.height, stride, &rows)
-            .map_err(err("pixels"))?;
-        frame.Commit().map_err(err("frame commit"))?;
-        encoder.Commit().map_err(err("encoder commit"))?;
-
-        let mut stat = STATSTG::default();
-        stream.Stat(&mut stat, STATFLAG_NONAME).map_err(err("stat"))?;
-        let len = usize::try_from(stat.cbSize).map_err(|_| "capture: too large")?;
-        stream.Seek(0, STREAM_SEEK_SET, None).map_err(err("seek"))?;
-        let mut out = vec![0u8; len];
-        let mut read = 0u32;
-        stream
-            .Read(out.as_mut_ptr().cast(), len as u32, Some(&mut read))
-            .ok()
-            .map_err(err("read"))?;
-        out.truncate(read as usize);
-        if out.len() < 4 || out[..2] != [0xFF, 0xD8] {
-            return Err("capture: invalid JPEG".into());
-        }
-        Ok(out)
-    }
-}
-
 unsafe extern "system" fn collect_monitor(
     m: HMONITOR,
     _: HDC,
@@ -219,7 +153,7 @@ unsafe extern "system" fn collect_monitor(
     BOOL(1)
 }
 
-fn primary_monitor() -> Result<HMONITOR, String> {
+fn enumerate_monitors() -> Vec<(HMONITOR, bool, RECT)> {
     let mut found: Vec<(HMONITOR, bool, RECT)> = Vec::new();
     // SAFETY: callback writes only to `found` during synchronous enumeration.
     let _ = unsafe {
@@ -232,128 +166,255 @@ fn primary_monitor() -> Result<HMONITOR, String> {
     };
     found.sort_by_key(|(_, primary, r)| (!primary, r.left, r.top));
     found
-        .first()
-        .map(|(h, _, _)| *h)
-        .ok_or_else(|| "capture: no monitor".to_string())
 }
 
-pub fn capture_jpeg(window_only: Option<HWND>) -> Result<Vec<u8>, String> {
-    let mut session = 0u32;
-    if unsafe { ProcessIdToSessionId(GetCurrentProcessId(), &mut session) }.is_ok() && session == 0
-    {
-        return Err("capture: session 0".into());
-    }
-    if !GraphicsCaptureSession::IsSupported().unwrap_or(false) {
-        return Err("capture: Windows.Graphics.Capture unsupported".into());
-    }
+/// Persistent hardware D3D11 + WIC capture engine reused across requests in daemon mode.
+pub struct CaptureEngine {
+    device: ID3D11Device,
+    context: ID3D11DeviceContext,
+    winrt: IDirect3DDevice,
+    wic: IWICImagingFactory,
+    last_hash: Option<String>,
+}
 
-    let mut device: Option<ID3D11Device> = None;
-    let mut context: Option<ID3D11DeviceContext> = None;
-    // SAFETY: creating hardware D3D11 device for WGC texture readback.
-    unsafe {
-        D3D11CreateDevice(
-            None,
-            D3D_DRIVER_TYPE_HARDWARE,
-            HMODULE::default(),
-            D3D11_CREATE_DEVICE_BGRA_SUPPORT,
-            None,
-            D3D11_SDK_VERSION,
-            Some(&mut device),
-            None,
-            Some(&mut context),
-        )
-    }
-    .map_err(err("D3D11 device"))?;
-    let device = device.ok_or("capture: no D3D11 device")?;
-    let context = context.ok_or("capture: no D3D11 context")?;
-    if let Ok(guard) = context.cast::<ID3D11Multithread>() {
+impl CaptureEngine {
+    pub fn new() -> Result<Self, String> {
+        let mut session = 0u32;
+        if unsafe { ProcessIdToSessionId(GetCurrentProcessId(), &mut session) }.is_ok()
+            && session == 0
+        {
+            return Err("capture: session 0".into());
+        }
+        if !GraphicsCaptureSession::IsSupported().unwrap_or(false) {
+            return Err("capture: Windows.Graphics.Capture unsupported".into());
+        }
+
+        let mut device: Option<ID3D11Device> = None;
+        let mut context: Option<ID3D11DeviceContext> = None;
+        // SAFETY: creating hardware D3D11 device for WGC texture readback.
         unsafe {
-            let _ = guard.SetMultithreadProtected(true);
+            D3D11CreateDevice(
+                None,
+                D3D_DRIVER_TYPE_HARDWARE,
+                HMODULE::default(),
+                D3D11_CREATE_DEVICE_BGRA_SUPPORT,
+                None,
+                D3D11_SDK_VERSION,
+                Some(&mut device),
+                None,
+                Some(&mut context),
+            )
         }
-    }
-    let dxgi: IDXGIDevice = device.cast().map_err(err("DXGI"))?;
-    let winrt: IDirect3DDevice = unsafe { CreateDirect3D11DeviceFromDXGIDevice(&dxgi) }
-        .and_then(|i| i.cast())
-        .map_err(err("WinRT device"))?;
-
-    let interop: IGraphicsCaptureItemInterop =
-        windows::core::factory::<GraphicsCaptureItem, IGraphicsCaptureItemInterop>()
-            .map_err(err("interop"))?;
-    let item: GraphicsCaptureItem = match window_only {
-        Some(hwnd) => unsafe { interop.CreateForWindow(hwnd) }.map_err(err("window item"))?,
-        None => {
-            let mon = primary_monitor()?;
-            unsafe { interop.CreateForMonitor(mon) }.map_err(err("monitor item"))?
-        }
-    };
-    let size = item.Size().map_err(err("item size"))?;
-    if size.Width <= 0 || size.Height <= 0 {
-        return Err("capture: empty item size".into());
-    }
-    let pool = Direct3D11CaptureFramePool::CreateFreeThreaded(&winrt, FORMAT, 2, size)
-        .map_err(err("pool"))?;
-    let cap_session = pool.CreateCaptureSession(&item).map_err(err("session"))?;
-    cap_session.StartCapture().map_err(err("start"))?;
-
-    let deadline = Instant::now() + FIRST_FRAME_WAIT;
-    let mut bgra: Option<Bgra> = None;
-    while Instant::now() < deadline {
-        let mut newest = None;
-        while let Ok(f) = pool.TryGetNextFrame() {
-            if let Some(old) = newest.replace(f) {
-                let _ = old.Close();
+        .map_err(err("D3D11 device"))?;
+        let device = device.ok_or("capture: no D3D11 device")?;
+        let context = context.ok_or("capture: no D3D11 context")?;
+        if let Ok(guard) = context.cast::<ID3D11Multithread>() {
+            unsafe {
+                let _ = guard.SetMultithreadProtected(true);
             }
         }
-        if let Some(frame) = newest {
-            let content = frame.ContentSize().unwrap_or(SizeInt32::default());
-            if content.Width > 0 && content.Height > 0 {
-                let surface = frame.Surface().map_err(err("surface"))?;
-                let access: IDirect3DDxgiInterfaceAccess =
-                    surface.cast().map_err(err("access"))?;
-                let texture: ID3D11Texture2D =
-                    unsafe { access.GetInterface() }.map_err(err("texture"))?;
-                let mut desc = D3D11_TEXTURE2D_DESC::default();
-                unsafe {
-                    texture.GetDesc(&mut desc);
-                    desc.Usage = D3D11_USAGE_STAGING;
-                    desc.BindFlags = 0;
-                    desc.CPUAccessFlags = D3D11_CPU_ACCESS_READ.0 as u32;
-                    desc.MiscFlags = 0;
-                    let mut staging: Option<ID3D11Texture2D> = None;
-                    device
-                        .CreateTexture2D(&desc, None, Some(&mut staging))
-                        .map_err(err("staging"))?;
-                    let staging = staging.ok_or("capture: no staging")?;
-                    context.CopyResource(&staging, &texture);
-                    let mut mapped = D3D11_MAPPED_SUBRESOURCE::default();
-                    context
-                        .Map(&staging, 0, D3D11_MAP_READ, 0, Some(&mut mapped))
-                        .map_err(err("map"))?;
-                    let w = (content.Width as u32).min(desc.Width);
-                    let h = (content.Height as u32).min(desc.Height);
-                    let res = if mapped.pData.is_null() {
-                        Err("capture: null data".into())
-                    } else {
-                        let len = mapped.RowPitch as usize * (h as usize).saturating_sub(1)
-                            + w as usize * 4;
-                        let slice = std::slice::from_raw_parts(mapped.pData as *const u8, len);
-                        Bgra::from_rows(w, h, mapped.RowPitch as usize, slice)
-                    };
-                    context.Unmap(&staging, 0);
-                    bgra = Some(res?);
+        let dxgi: IDXGIDevice = device.cast().map_err(err("DXGI"))?;
+        let winrt: IDirect3DDevice = unsafe { CreateDirect3D11DeviceFromDXGIDevice(&dxgi) }
+            .and_then(|i| i.cast())
+            .map_err(err("WinRT device"))?;
+        let wic: IWICImagingFactory =
+            unsafe { CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER) }
+                .map_err(err("wic factory"))?;
+
+        Ok(Self {
+            device,
+            context,
+            winrt,
+            wic,
+            last_hash: None,
+        })
+    }
+
+    fn encode_jpeg(&self, img: &Bgra) -> Result<Vec<u8>, String> {
+        let (stride, rows) = to_bgr24(img);
+        // SAFETY: COM is initialized on MTA; WIC objects are released on drop.
+        unsafe {
+            let stream = CreateStreamOnHGlobal(HGLOBAL::default(), true).map_err(err("stream"))?;
+            let encoder = self
+                .wic
+                .CreateEncoder(&GUID_ContainerFormatJpeg, std::ptr::null())
+                .map_err(err("encoder"))?;
+            encoder
+                .Initialize(&stream, WICBitmapEncoderNoCache)
+                .map_err(err("encoder init"))?;
+            let mut frame: Option<IWICBitmapFrameEncode> = None;
+            let mut props: Option<IPropertyBag2> = None;
+            encoder
+                .CreateNewFrame(&mut frame, &mut props)
+                .map_err(err("new frame"))?;
+            let frame = frame.ok_or("capture: no wic frame")?;
+            if let Some(props) = &props {
+                let name = w!("ImageQuality");
+                let bag = PROPBAG2 {
+                    pstrName: PWSTR(name.as_ptr() as *mut u16),
+                    ..Default::default()
+                };
+                let value = VARIANT {
+                    Anonymous: VARIANT_0 {
+                        Anonymous: ManuallyDrop::new(VARIANT_0_0 {
+                            vt: VT_R4,
+                            Anonymous: VARIANT_0_0_0 { fltVal: QUALITY },
+                            ..Default::default()
+                        }),
+                    },
+                };
+                props.Write(1, &bag, &value).map_err(err("quality"))?;
+            }
+            frame.Initialize(props.as_ref()).map_err(err("frame init"))?;
+            frame.SetSize(img.width, img.height).map_err(err("size"))?;
+            let mut format: GUID = GUID_WICPixelFormat24bppBGR;
+            frame.SetPixelFormat(&mut format).map_err(err("format"))?;
+            if format != GUID_WICPixelFormat24bppBGR {
+                return Err("capture: WIC refused 24-bit BGR".into());
+            }
+            frame
+                .WritePixels(img.height, stride, &rows)
+                .map_err(err("pixels"))?;
+            frame.Commit().map_err(err("frame commit"))?;
+            encoder.Commit().map_err(err("encoder commit"))?;
+
+            let mut stat = STATSTG::default();
+            stream.Stat(&mut stat, STATFLAG_NONAME).map_err(err("stat"))?;
+            let len = usize::try_from(stat.cbSize).map_err(|_| "capture: too large")?;
+            stream.Seek(0, STREAM_SEEK_SET, None).map_err(err("seek"))?;
+            let mut out = vec![0u8; len];
+            let mut read = 0u32;
+            stream
+                .Read(out.as_mut_ptr().cast(), len as u32, Some(&mut read))
+                .ok()
+                .map_err(err("read"))?;
+            out.truncate(read as usize);
+            if out.len() < 4 || out[..2] != [0xFF, 0xD8] {
+                return Err("capture: invalid JPEG".into());
+            }
+            Ok(out)
+        }
+    }
+
+    pub fn capture_frame(
+        &mut self,
+        window_only: Option<HWND>,
+        display: Option<u32>,
+        client_last_hash: Option<&str>,
+    ) -> Result<CaptureResponse, String> {
+        use base64::Engine;
+
+        let monitors = enumerate_monitors();
+        let displays = monitors.len();
+        let interop: IGraphicsCaptureItemInterop =
+            windows::core::factory::<GraphicsCaptureItem, IGraphicsCaptureItemInterop>()
+                .map_err(err("interop"))?;
+        let item: GraphicsCaptureItem = match window_only {
+            Some(hwnd) => unsafe { interop.CreateForWindow(hwnd) }.map_err(err("window item"))?,
+            None => {
+                let idx = display.unwrap_or(1).saturating_sub(1) as usize;
+                let mon = monitors
+                    .get(idx)
+                    .or_else(|| monitors.first())
+                    .map(|(h, _, _)| *h)
+                    .ok_or_else(|| "capture: no monitor".to_string())?;
+                unsafe { interop.CreateForMonitor(mon) }.map_err(err("monitor item"))?
+            }
+        };
+        let size = item.Size().map_err(err("item size"))?;
+        if size.Width <= 0 || size.Height <= 0 {
+            return Err("capture: empty item size".into());
+        }
+        let pool = Direct3D11CaptureFramePool::CreateFreeThreaded(&self.winrt, FORMAT, 2, size)
+            .map_err(err("pool"))?;
+        let cap_session = pool.CreateCaptureSession(&item).map_err(err("session"))?;
+        cap_session.StartCapture().map_err(err("start"))?;
+
+        let deadline = Instant::now() + FIRST_FRAME_WAIT;
+        let mut bgra: Option<Bgra> = None;
+        while Instant::now() < deadline {
+            let mut newest = None;
+            while let Ok(f) = pool.TryGetNextFrame() {
+                if let Some(old) = newest.replace(f) {
+                    let _ = old.Close();
                 }
             }
-            let _ = frame.Close();
-            if bgra.is_some() {
-                break;
+            if let Some(frame) = newest {
+                let content = frame.ContentSize().unwrap_or(SizeInt32::default());
+                if content.Width > 0 && content.Height > 0 {
+                    let surface = frame.Surface().map_err(err("surface"))?;
+                    let access: IDirect3DDxgiInterfaceAccess =
+                        surface.cast().map_err(err("access"))?;
+                    let texture: ID3D11Texture2D =
+                        unsafe { access.GetInterface() }.map_err(err("texture"))?;
+                    let mut desc = D3D11_TEXTURE2D_DESC::default();
+                    unsafe {
+                        texture.GetDesc(&mut desc);
+                        desc.Usage = D3D11_USAGE_STAGING;
+                        desc.BindFlags = 0;
+                        desc.CPUAccessFlags = D3D11_CPU_ACCESS_READ.0 as u32;
+                        desc.MiscFlags = 0;
+                        let mut staging: Option<ID3D11Texture2D> = None;
+                        self.device
+                            .CreateTexture2D(&desc, None, Some(&mut staging))
+                            .map_err(err("staging"))?;
+                        let staging = staging.ok_or("capture: no staging")?;
+                        self.context.CopyResource(&staging, &texture);
+                        let mut mapped = D3D11_MAPPED_SUBRESOURCE::default();
+                        self.context
+                            .Map(&staging, 0, D3D11_MAP_READ, 0, Some(&mut mapped))
+                            .map_err(err("map"))?;
+                        let w = (content.Width as u32).min(desc.Width);
+                        let h = (content.Height as u32).min(desc.Height);
+                        let res = if mapped.pData.is_null() {
+                            Err("capture: null data".into())
+                        } else {
+                            let len = mapped.RowPitch as usize * (h as usize).saturating_sub(1)
+                                + w as usize * 4;
+                            let slice = std::slice::from_raw_parts(mapped.pData as *const u8, len);
+                            Bgra::from_rows(w, h, mapped.RowPitch as usize, slice)
+                        };
+                        self.context.Unmap(&staging, 0);
+                        bgra = Some(res?);
+                    }
+                }
+                let _ = frame.Close();
+                if bgra.is_some() {
+                    break;
+                }
+            }
+            std::thread::sleep(Duration::from_millis(8));
+        }
+        let _ = cap_session.Close();
+        let _ = pool.Close();
+
+        let raw = bgra.ok_or("capture: timed out waiting for frame")?;
+        let hash = sha256_hex(&raw.data);
+        if let Some(prev) = client_last_hash {
+            if prev == hash
+                || (prev == "auto" && self.last_hash.as_deref() == Some(hash.as_str()))
+            {
+                self.last_hash = Some(hash.clone());
+                return Ok(CaptureResponse {
+                    image: None,
+                    hash,
+                    unchanged: true,
+                    displays: Some(displays),
+                });
             }
         }
-        std::thread::sleep(Duration::from_millis(8));
+        self.last_hash = Some(hash.clone());
+        let fitted = fit_edge(raw, MAX_EDGE);
+        let jpeg = self.encode_jpeg(&fitted)?;
+        let data_url = format!(
+            "data:image/jpeg;base64,{}",
+            base64::engine::general_purpose::STANDARD.encode(jpeg)
+        );
+        Ok(CaptureResponse {
+            image: Some(data_url),
+            hash,
+            unchanged: false,
+            displays: Some(displays),
+        })
     }
-    let _ = cap_session.Close();
-    let _ = pool.Close();
-
-    let raw = bgra.ok_or("capture: timed out waiting for frame")?;
-    let fitted = fit_edge(raw, MAX_EDGE);
-    encode_jpeg(&fitted)
 }

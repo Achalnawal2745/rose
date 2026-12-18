@@ -150,7 +150,7 @@ const chineseCommands = (language = "auto") =>
   ["auto", "zh", "zh-Hans", "zh-Hant"].includes(language);
 const arrows = { 左: "left", 右: "right", 上: "up", 下: "down" };
 
-function local(input, language, platform = process.platform) {
+function local(input, language, platform = process.platform, frontApp = null) {
   input = require("./rose-commands").translateCommand(input);
   const typed = /^type ([\s\S]+)$/i.exec(input.trimStart());
   if (typed && typed[1].trim()) return { action: "type", text: typed[1] };
@@ -181,7 +181,7 @@ function local(input, language, platform = process.platform) {
     )
       return { action: "open", text: name };
   }
-  const step = shortcut(text, platform);
+  const step = shortcut(text, platform, frontApp);
   if (step) return step;
   // Keep punctuation keys (press primary+.) intact and accept key aliases.
   // Normalize and validate each candidate in order: the raw text, then
@@ -211,26 +211,39 @@ class LocalCommands {
   reset() {
     this.previous = null;
   }
-  match(input, language = "auto") {
+  match(input, language = "auto", frontApp = null) {
     const previous = this.previous;
     this.reset();
-    if (
-      previous &&
-      this.now() - previous.at < 15000 &&
-      (/^(?:a little more|a bit more|scroll a little more)$/.test(
-        spoken(input),
-      ) ||
+    const s = spoken(input);
+    if (previous && this.now() - previous.at < 15000) {
+      if (
+        /^(?:a little more|a bit more|scroll a little more)$/.test(s) ||
         (chineseCommands(language) &&
           /^(?:再滚动一点|再滾動一點|再捲動一點)[。！？.!?]?$/.test(
             input.trim(),
-          )))
-    )
-      return { action: "scroll", dy: previous.direction * 200 };
-    return local(input, language);
+          ))
+      )
+        return { action: "scroll", dy: previous.direction * 200 };
+      if (s === "again")
+        return { action: "scroll", dy: previous.dy || previous.direction * 600 };
+      if (/^(?:another|one more|next)(?: full)? (?:page|screen)$/.test(s))
+        return {
+          action: "scroll",
+          dy:
+            Math.abs(previous.dy || 0) >= 400
+              ? previous.dy
+              : previous.direction * 850,
+        };
+    }
+    return local(input, language, process.platform, frontApp);
   }
   completed(step) {
     if (step.action === "scroll" && step.dy)
-      this.previous = { at: this.now(), direction: Math.sign(step.dy) };
+      this.previous = {
+        at: this.now(),
+        direction: Math.sign(step.dy),
+        dy: step.dy,
+      };
   }
 }
 const actions = [
@@ -245,17 +258,41 @@ const actions = [
   "label",
   "box",
   "line",
+  "circle",
+  "ellipse",
+  "arrow",
+  "step",
+  "card",
+  "pen",
+  "marker",
+  "answer",
+  "erase",
   "copy_region",
   "record",
   "wait",
 ];
+const overlayActions = [
+  "label",
+  "box",
+  "line",
+  "circle",
+  "ellipse",
+  "arrow",
+  "step",
+  "card",
+  "pen",
+  "marker",
+  "answer",
+  "erase",
+];
+const SAFE_COLOR = /^(?:[a-z]{3,20}|#[0-9a-f]{6}(?:[0-9a-f]{2})?)$/i;
 const { effects } = require("./controls/cost");
 const number = { type: "number", minimum: 0, maximum: 1000 };
 const maxSteps = 8;
 const tool = {
   type: "function",
   name: "desktop",
-  description: `Perform 1–${maxSteps} ordered actions per call, including waits. All positions and dimensions use 0 to 1000 on each axis. Inspect the new screen before the next batch.`,
+  description: `Perform 1–${maxSteps} ordered actions per call, including waits and rich overlay guides (box, circle, ellipse, arrow, step, card, pen, marker, answer, erase). All positions and dimensions use 0 to 1000 on each axis. Inspect the new screen before the next batch.`,
   parameters: {
     type: "object",
     required: ["steps"],
@@ -269,14 +306,29 @@ const tool = {
           required: ["action", "effect"],
           properties: {
             action: { type: "string", enum: actions },
+            id: { type: "string", description: "Optional mark id for updating or erase" },
+            color: { type: "string", description: "CSS color or #RRGGBB" },
+            keep: { type: "boolean", description: "Keep mark until erased or cleared" },
+            straight: { type: "boolean", description: "Draw arrow without curve" },
+            width: { type: "number", minimum: 1, maximum: 24 },
+            step: { type: "integer", minimum: 1, maximum: 99 },
+            r: number,
             x: number,
             y: number,
             w: number,
             h: number,
+            x2: number,
+            y2: number,
+            points: {
+              type: "array",
+              minItems: 2,
+              maxItems: 48,
+              items: { type: "array", minItems: 2, maxItems: 2, items: number },
+            },
             text: {
               type: "string",
               description:
-                "Literal typing, label, shortcut or app name: " +
+                "Literal typing, label, card, answer markdown, shortcut or app name: " +
                 appNames.join(", "),
             },
             target: {
@@ -311,10 +363,37 @@ function validate(steps) {
     if (!s || !actions.includes(s.action)) throw Error("Unsupported action");
     const { action: a, x, y, w, h } = s;
     if (
-      ["open", "type", "press", "label"].includes(a) &&
+      ["open", "type", "press", "label", "card", "answer"].includes(a) &&
       (typeof s.text !== "string" || !s.text || s.text.length > 5000)
     )
       throw Error("Invalid text");
+    if (s.color !== undefined) {
+      if (typeof s.color === "string" && SAFE_COLOR.test(s.color.trim()))
+        s.color = s.color.trim();
+      else delete s.color;
+    }
+    if (s.id !== undefined) {
+      if (typeof s.id === "string" && s.id.trim()) s.id = s.id.trim().slice(0, 48);
+      else delete s.id;
+    }
+    if (s.width !== undefined && (!Number.isFinite(s.width) || s.width < 1 || s.width > 24))
+      delete s.width;
+    if (a === "step" && (!Number.isInteger(s.step) || s.step < 1 || s.step > 99))
+      throw Error("Invalid step");
+    if (["pen", "marker"].includes(a)) {
+      if (
+        !Array.isArray(s.points) ||
+        s.points.length < 2 ||
+        s.points.length > 48 ||
+        !s.points.every(
+          (pt) =>
+            Array.isArray(pt) &&
+            pt.length === 2 &&
+            pt.every((n) => Number.isFinite(n) && n >= 0 && n <= 1000),
+        )
+      )
+        throw Error("Invalid stroke");
+    }
     // An optional hint for local targeting. Drop anything unusable instead
     // of failing the whole call.
     if (s.target !== undefined) {
@@ -352,15 +431,21 @@ function validate(steps) {
     )
       throw Error("Record 1–15 seconds");
     if (
-      ["move", "label", "line", "box", "copy_region"].includes(a) ||
-      x != null ||
-      y != null
+      ["move", "label", "line", "box", "circle", "ellipse", "arrow", "step", "card", "answer", "copy_region"].includes(a) ||
+      (a !== "pen" && a !== "marker" && a !== "erase" && (x != null || y != null))
     ) {
       if (![x, y].every((n) => Number.isFinite(n) && n >= 0 && n <= 1000))
         throw Error("Invalid position");
     }
+    if (a === "circle" && (!Number.isFinite(s.r) || s.r <= 0 || s.r > 1000))
+      throw Error("Invalid circle");
+    if (a === "arrow") {
+      const hasEnd = Number.isFinite(s.x2) && s.x2 >= 0 && s.x2 <= 1000 && Number.isFinite(s.y2) && s.y2 >= 0 && s.y2 <= 1000;
+      const hasBox = Number.isFinite(w) && w > 0 && Number.isFinite(h) && h > 0 && x + w <= 1000 && y + h <= 1000;
+      if (!hasEnd && !hasBox) throw Error("Invalid arrow");
+    }
     if (
-      ["box", "line", "copy_region"].includes(a) &&
+      ["box", "line", "ellipse", "copy_region"].includes(a) &&
       (![w, h].every((n) => Number.isFinite(n) && n > 0) ||
         x + w > 1000 ||
         y + h > 1000)
@@ -379,6 +464,7 @@ module.exports = {
   programs,
   folders,
   validate,
+  overlayActions,
   tool,
   maxSteps,
 };

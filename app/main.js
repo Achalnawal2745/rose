@@ -37,7 +37,7 @@ const {
   languageInstructions,
   whisperLanguage,
 } = require("./languages");
-const { LocalCommands, folders, programs, validate } = require("./commands");
+const { LocalCommands, overlayActions, folders, programs, validate } = require("./commands");
 const { windowsApps, openWindowsApp } = require("./windows-apps");
 const Live = require("./realtime");
 const { Gemini } = require("./gemini");
@@ -61,6 +61,7 @@ const { TrustedRouter, trustedRouterModels } = require("./trustedrouter");
 const appNotes = require("./app-notes");
 const windowsControls = require("./controls/windows");
 const logger = require("./logger");
+const { redact } = require("./redact");
 
 function syncAppLock() {
   windowsControls.setLock?.({
@@ -310,7 +311,8 @@ const trace = (text, values) => {
 let request = "",
   acted = false;
 function problem(message) {
-  const original = originals.get(message) || message;
+  const safeMessage = redact(message);
+  const original = redact(originals.get(message) || safeMessage);
   logger.error("problem", original);
   if (original === "Action cancelled") {
     if (!answered || answered.why === "stop") return;
@@ -325,20 +327,20 @@ function problem(message) {
         original.startsWith("Paused · ") ? "Paused" : "That didn’t work",
       ),
       text: original.startsWith("Paused · ")
-        ? tr(message).replace(/^[^·]+· /, "")
-        : tr(message),
+        ? tr(safeMessage).replace(/^[^·]+· /, "")
+        : tr(safeMessage),
       right: { label: tr("OK"), act: "dismiss" },
     });
   if (original.startsWith("Paused · ") || original === "Cancelled")
     return end("notice", {
       title: tr("Paused"),
-      text: tr(message).replace(/^[^·]+· /, ""),
+      text: tr(safeMessage).replace(/^[^·]+· /, ""),
       left: { label: tr("Stop"), act: "dismiss" },
       right: { label: tr("Carry on"), act: "carry" },
     });
   end(
     "notice",
-    trouble(message, {
+    trouble(safeMessage, {
       original,
       connection: provider(),
       platform: process.platform,
@@ -1161,6 +1163,8 @@ function stop(message = "") {
   live = null;
   // Ends GNOME's screen sharing. Only a new command or voice session opens it.
   driver.close?.();
+  windowsControls.releaseHeldKeys?.();
+  windowsControls.resetCaptureCache?.();
   // Release the OCR pool with the session; a new one is built on demand.
   closeLabelWorker();
   const listened = voice;
@@ -1364,7 +1368,8 @@ function mark(s) {
   overlay.webContents.send("mark", s);
   clearTimeout(clearMarks);
   clearTimeout(pointerTimer);
-  if (s.action !== "numbers") clearMarks = setTimeout(clearOverlay, 7000);
+  if (!s.keep && s.action !== "numbers" && s.action !== "erase")
+    clearMarks = setTimeout(clearOverlay, 7000);
 }
 // Rose's own pointer glides to where it's about to act. It's kept out of
 // screenshots, or the check that nothing changed there would see it.
@@ -1648,7 +1653,7 @@ async function execute(steps, localOnly, resolveStep) {
         if (guard.unverified) break;
         continue;
       }
-      if (["label", "box", "line"].includes(a)) {
+      if (overlayActions.includes(a)) {
         mark(s);
         continue;
       }
@@ -2242,7 +2247,7 @@ function runWorkflow(input, voice, failed) {
 // to model requests, numbered controls or the normal desktop driver.
 async function waylandCommand(event, input) {
   if (!bar?.isFocused() || event.sender !== bar.webContents) return;
-  const step = shortcuts.match(input, config.language);
+  const step = shortcuts.match(input, config.language, frontApp());
   if (!["scroll", "copy_region", "open", "label"].includes(step?.action))
     return end("note", tr(localOnlyMessage));
   cancel();
@@ -2325,7 +2330,7 @@ ipcMain.on("next", (event, act) => {
   // A live conversation has no words to repeat.
   if (!request) return ui("listen");
   const local =
-    shortcuts.match(request, config.language) || isWorkflow(request);
+    shortcuts.match(request, config.language, frontApp()) || isWorkflow(request);
   run(
     act === "retry" || local
       ? request
@@ -2344,7 +2349,7 @@ async function run(input) {
   if (command === undefined) numbers.clear();
   const step =
     command === undefined
-      ? shortcuts.match(input, config.language)
+      ? shortcuts.match(input, config.language, frontApp())
       : { action: "numbers", command };
   const target = !step && pointTarget(input, config.language);
   const saved = isWorkflow(input);
@@ -2469,6 +2474,7 @@ function cleanup() {
   clearTimeout(clearMarks);
   updates.close();
   driver.close?.();
+  windowsControls.closeDaemon?.();
   closeLabelWorker();
   live?.close();
   live = null;
@@ -2586,7 +2592,7 @@ else
         transcribe: (audio, signal) =>
           transcribe(audio, fetch, signal, languageCode(config.language), tr),
         isScroll: (text) =>
-          shortcuts.match(text, config.language)?.action === "scroll",
+          shortcuts.match(text, config.language, frontApp())?.action === "scroll",
         stopListening: () => {
           ui("reset");
           bar.hide();

@@ -496,3 +496,60 @@ test("open still rejects web addresses and anything unlisted", () => {
       text,
     );
 });
+
+test("instant offline grammar handles page scrolling, repeat-scroll, and browser-aware shortcuts", () => {
+  let time = 1000;
+  const commands = new LocalCommands(() => time);
+  assert.deepEqual(commands.match("scroll down 2 pages", "en"), {
+    action: "scroll",
+    dy: 1700,
+  });
+  const half = commands.match("scroll up half a page", "en");
+  assert.deepEqual(half, { action: "scroll", dy: -425 });
+  commands.completed(half);
+  time += 2000;
+  assert.deepEqual(commands.match("again", "en"), { action: "scroll", dy: -425 });
+  commands.completed({ action: "scroll", dy: -850 });
+  time += 3000;
+  assert.deepEqual(commands.match("another page", "en"), {
+    action: "scroll",
+    dy: -850,
+  });
+  assert.deepEqual(commands.match("scroll down 4 notches", "en"), {
+    action: "scroll",
+    dy: 480,
+  });
+  assert.deepEqual(commands.match("undo", "en"), {
+    action: "press",
+    text: "primary+z",
+  });
+  assert.equal(commands.match("reload", "en", { id: "notepad.exe" }), undefined);
+  assert.deepEqual(commands.match("reload", "en", { id: "chrome.exe" }), {
+    action: "press",
+    text: "primary+r",
+  });
+  assert.deepEqual(commands.match("find", "en", { id: "chrome.exe" }), {
+    action: "press",
+    text: "primary+f",
+  });
+});
+
+test("validate accepts rich guide overlay primitives and rejects invalid strokes", () => {
+  const valid = validate([
+    { action: "circle", x: 500, y: 400, r: 45, id: "c1", color: "#ff4757", keep: true, effect: "none" },
+    { action: "arrow", x: 100, y: 100, x2: 300, y2: 260, effect: "none" },
+    { action: "step", step: 1, x: 200, y: 200, text: "Click Save", effect: "none" },
+    { action: "pen", points: [[10, 10], [30, 40], [60, 50]], effect: "none" },
+    { action: "answer", x: 50, y: 50, text: "## Done\n- Checked", effect: "none" },
+    { action: "erase", id: "c1", effect: "none" },
+  ]);
+  assert.equal(valid.length, 6);
+  assert.throws(
+    () => validate([{ action: "pen", points: [[10, 10]], effect: "none" }]),
+    /Invalid stroke/,
+  );
+  assert.throws(
+    () => validate([{ action: "step", step: 0, x: 10, y: 10, effect: "none" }]),
+    /Invalid step/,
+  );
+});

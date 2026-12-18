@@ -1,15 +1,13 @@
 const fs = require("node:fs");
 const path = require("node:path");
+const { redact } = require("./redact");
 
 const MAX_BYTES = 2 * 1024 * 1024;
 let logDir = "";
 let logFile = "";
 
 const scrub = (value) =>
-  String(value ?? "")
-    .replace(/[\r\n\t]+/g, " ")
-    .replace(/\b(?:sk-|AIza|AQ\.|gh[pousr]_|xox[baprs]-)\S+/gi, "[REDACTED]")
-    .slice(0, 260);
+  redact(String(value ?? "").replace(/[\r\n\t]+/g, " ")).slice(0, 260);
 
 function stepSummary(s) {
   if (!s || typeof s !== "object") return String(s);

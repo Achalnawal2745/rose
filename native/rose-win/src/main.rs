@@ -1,5 +1,7 @@
 #[cfg(windows)]
 mod capture;
+#[cfg(windows)]
+mod input;
 mod protocol;
 #[cfg(windows)]
 mod win;
@@ -7,109 +9,184 @@ mod win;
 use std::io::{self, BufRead, Write};
 
 fn main() {
-    let stdin = io::stdin();
-    let mut lines = stdin.lock().lines();
-    let Some(Ok(line)) = lines.next() else {
-        return;
-    };
-    let Ok(req) = serde_json::from_str::<protocol::Request>(&line) else {
-        std::process::exit(1);
-    };
-
     #[cfg(not(windows))]
     {
-        let _ = req;
+        let _ = io::stdin().lock().lines().next();
         std::process::exit(1);
     }
 
     #[cfg(windows)]
     {
-        use base64::Engine;
+        win::init_thread_com_and_dpi();
+        let stdin = io::stdin();
+        let mut lines = stdin.lock().lines();
+        let mut engine: Option<capture::CaptureEngine> = None;
+        let mut held = input::HeldKeys::default();
 
-        if req.capture {
-            win::init_thread_com_and_dpi();
-            let private_hwnd =
-                match win::resolve_private_hwnd(req.private_app.as_deref(), req.self_pid) {
-                    Ok(h) => h,
-                    Err(_) => std::process::exit(1),
-                };
-            let Ok(jpeg) = capture::capture_jpeg(private_hwnd) else {
+        while let Some(Ok(line)) = lines.next() {
+            let trimmed = line.trim();
+            if trimmed.is_empty() {
+                continue;
+            }
+            let Ok(req) = serde_json::from_str::<protocol::Request>(trimmed) else {
                 std::process::exit(1);
             };
-            let data_url = format!(
-                "data:image/jpeg;base64,{}",
-                base64::engine::general_purpose::STANDARD.encode(jpeg)
-            );
-            let Ok(json) = serde_json::to_string(&protocol::CaptureResponse { image: data_url }) else {
-                std::process::exit(1);
-            };
+            let req_id = req.id;
+
             let mut stdout = io::stdout().lock();
-            if writeln!(stdout, "{json}").is_err() || stdout.flush().is_err() {
-                std::process::exit(1);
+
+            macro_rules! reply_err {
+                ($msg:expr) => {{
+                    if let Some(id) = req_id {
+                        let env = protocol::DaemonReply::<serde_json::Value> {
+                            id,
+                            ok: false,
+                            data: None,
+                            error: Some($msg.to_string()),
+                        };
+                        if let Ok(json) = serde_json::to_string(&env) {
+                            let _ = writeln!(stdout, "{json}");
+                            let _ = stdout.flush();
+                        }
+                        continue;
+                    } else {
+                        std::process::exit(1);
+                    }
+                }};
             }
-            return;
-        }
 
-        let Ok(mut view) = win::ActiveView::init(
-            req.self_pid,
-            req.private_app.as_deref(),
-            &req.exclude_apps,
-        ) else {
-            std::process::exit(1);
-        };
-
-        let mut stdout = io::stdout().lock();
-
-        if let Some(value) = req.set_value.as_deref() {
-            let ok = view.set_focused_value(value);
-            let _ = writeln!(stdout, "{ok}");
-            let _ = stdout.flush();
-            return;
-        }
-
-        if let Some(text) = req.bg_text.as_deref() {
-            let ok = view.bg_text(text);
-            let _ = writeln!(stdout, "{ok}");
-            let _ = stdout.flush();
-            return;
-        }
-
-        if req.bg_click {
-            if let (Some(x), Some(y)) = (req.x, req.y) {
-                let ok = view.bg_click(x, y);
-                let _ = writeln!(stdout, "{ok}");
-                let _ = stdout.flush();
-                return;
+            macro_rules! reply_ok {
+                ($val:expr) => {{
+                    if let Some(id) = req_id {
+                        let env = protocol::DaemonReply {
+                            id,
+                            ok: true,
+                            data: Some($val),
+                            error: None,
+                        };
+                        let Ok(json) = serde_json::to_string(&env) else {
+                            continue;
+                        };
+                        if writeln!(stdout, "{json}").is_err() || stdout.flush().is_err() {
+                            break;
+                        }
+                    } else {
+                        let Ok(json) = serde_json::to_string(&$val) else {
+                            std::process::exit(1);
+                        };
+                        if writeln!(stdout, "{json}").is_err() || stdout.flush().is_err() {
+                            std::process::exit(1);
+                        }
+                    }
+                }};
             }
-            std::process::exit(1);
-        }
 
-        let response = match (&req.window, req.x, req.y) {
-            (Some(win_token), Some(x), Some(y)) => {
-                if win_token != &view.window_token {
-                    std::process::exit(1);
+            if req.release_keys || req.key_guard {
+                let released = if req.release_keys {
+                    held.release_all()
+                } else {
+                    false
+                };
+                let holding_modifier = if req.key_guard {
+                    held.human_holding_modifier()
+                } else {
+                    false
+                };
+                reply_ok!(protocol::GuardResponse {
+                    holding_modifier,
+                    released,
+                });
+                continue;
+            }
+
+            if req.capture {
+                let private_hwnd =
+                    match win::resolve_private_hwnd(req.private_app.as_deref(), req.self_pid) {
+                        Ok(h) => h,
+                        Err(e) => reply_err!(e),
+                    };
+                if engine.is_none() {
+                    match capture::CaptureEngine::new() {
+                        Ok(e) => engine = Some(e),
+                        Err(e) => reply_err!(e),
+                    }
                 }
-                view.probe(x, y, req.press)
+                let Some(eng) = engine.as_mut() else {
+                    reply_err!("capture engine unavailable");
+                };
+                match eng.capture_frame(private_hwnd, req.display, req.last_hash.as_deref()) {
+                    Ok(resp) => {
+                        reply_ok!(resp);
+                        continue;
+                    }
+                    Err(e) => {
+                        // Drop D3D11 engine on failure so next request recovers cleanly.
+                        engine = None;
+                        reply_err!(e);
+                    }
+                }
             }
-            (None, _, _) => view.walk(),
-            _ => std::process::exit(1),
-        };
-        if !view.is_active() {
-            std::process::exit(1);
-        }
-        let Ok(json) = serde_json::to_string(&response) else {
-            std::process::exit(1);
-        };
-        if writeln!(stdout, "{json}").is_err() || stdout.flush().is_err() {
-            std::process::exit(1);
-        }
-        if req.press {
-            if let Some(Ok(ack)) = lines.next()
-                && ack.trim() == "invoke"
-            {
-                let ok = view.press();
-                let _ = writeln!(stdout, "{ok}");
-                let _ = stdout.flush();
+
+            let mut view = match win::ActiveView::init(
+                req.self_pid,
+                req.private_app.as_deref(),
+                &req.exclude_apps,
+            ) {
+                Ok(v) => v,
+                Err(e) => reply_err!(e),
+            };
+
+            if let Some(value) = req.set_value.as_deref() {
+                if held.human_holding_modifier() {
+                    reply_ok!(false);
+                } else {
+                    reply_ok!(view.set_focused_value(value));
+                }
+                continue;
+            }
+
+            if let Some(text) = req.bg_text.as_deref() {
+                reply_ok!(view.bg_text(text));
+                continue;
+            }
+
+            if req.bg_click {
+                if let (Some(x), Some(y)) = (req.x, req.y) {
+                    reply_ok!(view.bg_click(x, y));
+                    continue;
+                }
+                reply_err!("missing coordinates for bg_click");
+            }
+
+            let response = match (&req.window, req.x, req.y) {
+                (Some(win_token), Some(x), Some(y)) => {
+                    if win_token != &view.window_token {
+                        reply_err!("stale window token");
+                    }
+                    view.probe(x, y, req.press)
+                }
+                (None, _, _) => view.walk(),
+                _ => reply_err!("invalid request"),
+            };
+            if !view.is_active() {
+                reply_err!("window became inactive");
+            }
+
+            reply_ok!(response);
+
+            if req.press {
+                if let Some(Ok(ack)) = lines.next()
+                    && ack.trim() == "invoke"
+                {
+                    let ok = if held.human_holding_modifier() {
+                        false
+                    } else {
+                        view.press()
+                    };
+                    reply_ok!(ok);
+                } else if req_id.is_none() {
+                    break;
+                }
             }
         }
     }

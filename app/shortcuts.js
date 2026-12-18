@@ -1,4 +1,33 @@
 // Each phrase maps to one action. Keep unrecognized clauses intact for the model.
+const BROWSER_APPS = new Set([
+  "chrome",
+  "google chrome",
+  "msedge",
+  "edge",
+  "microsoft edge",
+  "firefox",
+  "brave",
+  "opera",
+  "vivaldi",
+  "arc",
+  "safari",
+  "chromium",
+  "waterfox",
+  "librewolf",
+  "com.google.chrome",
+  "com.apple.safari",
+  "com.microsoft.edgemac",
+  "org.mozilla.firefox",
+  "company.thebrowser.browser",
+]);
+
+function isBrowserApp(frontApp) {
+  if (!frontApp) return false;
+  const raw = typeof frontApp === "string" ? frontApp : frontApp.id || frontApp.name || "";
+  const norm = raw.trim().toLowerCase().replace(/\.(exe|app)$/, "");
+  return BROWSER_APPS.has(norm);
+}
+
 const keys = {
   "new tab": "primary+t",
   "open a new tab": "primary+t",
@@ -29,6 +58,10 @@ const keys = {
   "italicize selected text": "primary+i",
   "underline the selection": "primary+u",
   "underline selected text": "primary+u",
+  undo: "primary+z",
+  "undo that": "primary+z",
+  "undo it": "primary+z",
+  "undo this": "primary+z",
 };
 const navigation = {
   "go back": ["primary+[", "alt+left"],
@@ -43,11 +76,30 @@ const navigation = {
   "select previous word": ["alt+shift+left", "ctrl+shift+left"],
   "select next word": ["alt+shift+right", "ctrl+shift+right"],
 };
+
+const PAGE_WORDS = { a: 1, one: 1, two: 2, three: 3 };
+const NOTCH_PX = 120;
+const PAGE_PX = 850;
 const press = (text) => ({ action: "press", text });
-function shortcut(text, platform) {
+
+function shortcut(text, platform, frontApp = null) {
   if (Object.hasOwn(navigation, text))
     return press(navigation[text][platform === "darwin" ? 0 : 1]);
   if (Object.hasOwn(keys, text)) return press(keys[text]);
+
+  if (isBrowserApp(frontApp)) {
+    if (
+      /^(?:find|show (?:the )?find bar|open (?:the )?find bar|search (?:on )?(?:this|the) page)$/.test(
+        text,
+      )
+    )
+      return press("primary+f");
+    if (/^(?:back|go back a page)$/.test(text))
+      return press(platform === "darwin" ? "primary+[" : "alt+left");
+    if (/^(?:reload|refresh)(?: (?:the|this) page| page)?$/.test(text))
+      return press("primary+r");
+  }
+
   const relative =
     /^(?:go|switch) to (?:the )?((?:next|previous|last) tab)$/.exec(text);
   if (relative) return press(keys[relative[1]]);
@@ -57,17 +109,47 @@ function shortcut(text, platform) {
     text,
   );
   if (arrow) return press(arrow[1]);
+
+  const pageScroll =
+    /^(?:scroll|go|move) (up|down)(?: by)? (?:(half)(?: a| of a)?|(a|one|two|three|[1-3])(?: (?:full|whole|entire))?) (?:page|screen)s?$/.exec(
+      text,
+    );
+  if (pageScroll) {
+    const [, direction, half, countWord] = pageScroll;
+    const dy = half
+      ? Math.round(PAGE_PX / 2)
+      : (PAGE_WORDS[countWord] ?? Number(countWord)) * PAGE_PX;
+    return { action: "scroll", dy: direction === "up" ? -dy : dy };
+  }
+
+  const notchScroll =
+    /^scroll (up|down)(?: by)? (\d{1,2}) (?:times|notches|steps|lines)$/.exec(
+      text,
+    );
+  if (notchScroll) {
+    const [, direction, count] = notchScroll;
+    const n = Math.min(25, Math.max(1, Number(count)));
+    const dy = n * NOTCH_PX;
+    return { action: "scroll", dy: direction === "up" ? -dy : dy };
+  }
+
+  if (/^(?:another|one more|next)(?: full)? (?:page|screen)$/.test(text))
+    return { action: "scroll", dy: PAGE_PX };
+
   const scroll =
-    /^scroll (up|down)(?: (a (?:little(?: bit)?|bit)(?: more)?|more|again|\d+))?$/.exec(
+    /^scroll (up|down)(?: (a (?:little(?: bit)?|bit)(?: more)?|a lot|more|again|\d+))?$/.exec(
       text,
     );
   if (scroll) {
     const [, direction, amount] = scroll;
-    const dy = amount?.startsWith("a ")
-      ? 200
-      : !amount || amount === "more" || amount === "again"
-        ? 600
-        : Number(amount);
+    const dy =
+      amount === "a lot"
+        ? 1200
+        : amount?.startsWith("a ")
+          ? 200
+          : !amount || amount === "more" || amount === "again"
+            ? 600
+            : Number(amount);
     return { action: "scroll", dy: direction === "up" ? -dy : dy };
   }
   if (/^(?:right|double)[ -]click$/.test(text))
@@ -77,4 +159,4 @@ function shortcut(text, platform) {
   if (/^(?:take a |copy a )?screenshot$/.test(text))
     return { action: "copy_region", x: 0, y: 0, w: 1000, h: 1000 };
 }
-module.exports = { shortcut };
+module.exports = { shortcut, isBrowserApp };

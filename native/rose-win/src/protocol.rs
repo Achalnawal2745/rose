@@ -16,6 +16,8 @@ pub mod control_type {
 
 #[derive(Debug, Deserialize)]
 pub struct Request {
+    /// When present, rose-win runs in persistent NDJSON daemon mode and echoes `id`.
+    pub id: Option<u64>,
     #[serde(rename = "self")]
     pub self_pid: u32,
     pub window: Option<String>,
@@ -25,6 +27,8 @@ pub struct Request {
     pub press: bool,
     #[serde(default)]
     pub capture: bool,
+    pub display: Option<u32>,
+    pub last_hash: Option<String>,
     #[serde(default)]
     pub bg_click: bool,
     pub set_value: Option<String>,
@@ -32,6 +36,10 @@ pub struct Request {
     pub private_app: Option<String>,
     #[serde(default)]
     pub exclude_apps: Vec<String>,
+    #[serde(default)]
+    pub key_guard: bool,
+    #[serde(default)]
+    pub release_keys: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -53,7 +61,39 @@ pub struct Response {
 
 #[derive(Debug, Serialize)]
 pub struct CaptureResponse {
-    pub image: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub image: Option<String>,
+    pub hash: String,
+    pub unchanged: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub displays: Option<usize>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct GuardResponse {
+    pub holding_modifier: bool,
+    pub released: bool,
+}
+
+#[derive(Debug, Serialize)]
+pub struct DaemonReply<T: Serialize> {
+    pub id: u64,
+    pub ok: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub data: Option<T>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+}
+
+/// Filter out cloaked DWM windows (other virtual desktops, suspended UWP) and tool windows.
+pub fn is_window_eligible(visible: bool, iconic: bool, cloaked: u32, ex_style: isize, ws_ex_tool: isize, ws_ex_app: isize) -> bool {
+    if !visible || iconic || cloaked != 0 {
+        return false;
+    }
+    if (ex_style & ws_ex_tool) != 0 && (ex_style & ws_ex_app) == 0 {
+        return false;
+    }
+    true
 }
 
 /// Normalize executable or display names ("chrome.exe" -> "chrome").
@@ -78,8 +118,8 @@ pub fn is_excluded(process_name: &str, excluded: &[String]) -> bool {
 }
 
 /// Lowercase 64-character hex SHA-256 digest matching Rose's JS validation.
-pub fn sha256_hex(input: &str) -> String {
-    let digest = Sha256::digest(input.as_bytes());
+pub fn sha256_hex(input: &[u8]) -> String {
+    let digest = Sha256::digest(input);
     let mut out = String::with_capacity(digest.len() * 2);
     for b in digest {
         use std::fmt::Write;
@@ -125,7 +165,7 @@ pub fn control_identity(
         "{pid}:{ctype}:{role}:{automation_id}:{}:{}:{}:{}:{name}",
         rect[0], rect[1], rect[2], rect[3]
     );
-    sha256_hex(&seed)
+    sha256_hex(seed.as_bytes())
 }
 
 pub fn filetime_ticks(low: u32, high: u32) -> u64 {
@@ -138,28 +178,34 @@ mod tests {
 
     #[test]
     fn sha256_produces_lowercase_64_hex() {
-        let h = sha256_hex("rose");
+        let h = sha256_hex(b"rose");
         assert_eq!(h.len(), 64);
         assert!(h.chars().all(|c| c.is_ascii_hexdigit() && !c.is_uppercase()));
     }
 
     #[test]
-    fn parses_snapshot_capture_and_field_requests() {
-        let snap: Request = serde_json::from_str(r#"{"self":1234}"#).unwrap();
-        assert_eq!(snap.self_pid, 1234);
-        assert!(!snap.capture);
-        assert!(snap.set_value.is_none());
+    fn parses_daemon_capture_and_guard_requests() {
+        let req: Request = serde_json::from_str(
+            r#"{"id":7,"self":1234,"capture":true,"display":2,"last_hash":"abc","key_guard":true,"release_keys":true}"#,
+        )
+        .unwrap();
+        assert_eq!(req.id, Some(7));
+        assert!(req.capture);
+        assert_eq!(req.display, Some(2));
+        assert_eq!(req.last_hash.as_deref(), Some("abc"));
+        assert!(req.key_guard);
+        assert!(req.release_keys);
+    }
 
-        let cap: Request =
-            serde_json::from_str(r#"{"self":1234,"capture":true,"private_app":"chrome.exe"}"#)
-                .unwrap();
-        assert!(cap.capture);
-        assert_eq!(cap.private_app.as_deref(), Some("chrome.exe"));
-
-        let val: Request =
-            serde_json::from_str(r#"{"self":1234,"set_value":"hello","bg_click":true}"#).unwrap();
-        assert_eq!(val.set_value.as_deref(), Some("hello"));
-        assert!(val.bg_click);
+    #[test]
+    fn filters_cloaked_and_tool_windows() {
+        const TOOL: isize = 0x80;
+        const APP: isize = 0x40000;
+        assert!(is_window_eligible(true, false, 0, APP, TOOL, APP));
+        assert!(!is_window_eligible(true, false, 1, APP, TOOL, APP));
+        assert!(!is_window_eligible(true, true, 0, APP, TOOL, APP));
+        assert!(!is_window_eligible(true, false, 0, TOOL, TOOL, APP));
+        assert!(is_window_eligible(true, false, 0, TOOL | APP, TOOL, APP));
     }
 
     #[test]

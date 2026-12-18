@@ -3,7 +3,7 @@ const assert = require("node:assert/strict");
 const { EventEmitter } = require("node:events");
 const { PassThrough } = require("node:stream");
 const { spawnSync } = require("node:child_process");
-const { createAdapter } = require("../app/controls/windows");
+const { createAdapter, createDaemon } = require("../app/controls/windows");
 
 const window = "a".repeat(64);
 const control = {
@@ -304,4 +304,42 @@ test("Windows cannot proceed after cancellation during an async check", async ()
   resolve(true);
   assert.equal(await result, false);
   assert.equal(child.lines.length, 1);
+});
+
+test("Windows persistent daemon reuses one process across multiple sequential requests", async () => {
+  let spawns = 0;
+  const child = new EventEmitter();
+  child.exitCode = null;
+  child.stdin = new PassThrough();
+  child.stdout = new PassThrough();
+  child.killed = false;
+  child.kill = () => {
+    child.killed = true;
+    child.exitCode = 0;
+  };
+  child.stdin.on("data", (chunk) => {
+    for (const raw of chunk.toString().split("\n").filter(Boolean)) {
+      const req = JSON.parse(raw);
+      child.stdout.write(
+        JSON.stringify({
+          id: req.id,
+          ok: true,
+          data: req.capture
+            ? { image: "data:image/jpeg;base64,AAA=", hash: "h1", unchanged: false }
+            : { holding_modifier: false, released: !!req.release_keys },
+        }) + "\n",
+      );
+    }
+  });
+  const daemon = createDaemon(() => {
+    spawns++;
+    return child;
+  }, "rose-win.exe");
+  const first = await daemon.send({ capture: true });
+  const second = await daemon.send({ release_keys: true });
+  assert.equal(spawns, 1);
+  assert.equal(first.hash, "h1");
+  assert.equal(second.released, true);
+  daemon.dispose();
+  assert.equal(child.killed, true);
 });

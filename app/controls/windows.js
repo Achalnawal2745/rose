@@ -396,69 +396,161 @@ function openHelper(start, nativeBin) {
 }
 
 let lockConfig = { privateApp: "", excludeApps: [] };
+let lastCapture = { key: "", hash: "", image: "" };
 
 function setLock({ privateApp = "", excludeApps = [] } = {}) {
+  const nextPrivate = typeof privateApp === "string" ? privateApp.trim() : "";
+  if (nextPrivate !== lockConfig.privateApp) resetCaptureCache();
   lockConfig = {
-    privateApp: typeof privateApp === "string" ? privateApp.trim() : "",
+    privateApp: nextPrivate,
     excludeApps: Array.isArray(excludeApps)
       ? excludeApps.map((s) => String(s).trim()).filter(Boolean)
       : [],
   };
 }
 
-function runNativeCommand(payload, timeoutMs = 1800) {
-  const nativeBin = process.platform === "win32" && nativeHelperPath();
-  if (!nativeBin) return Promise.resolve(null);
-  return new Promise((resolve) => {
-    const startedAt = Date.now();
-    let child;
-    let out = "";
-    let done = false;
-    const finish = (val) => {
-      if (done) return;
-      done = true;
-      clearTimeout(timer);
-      if (child?.exitCode === null) child.kill();
-      resolve(val);
-    };
-    const timer = setTimeout(() => finish(null), timeoutMs);
-    try {
-      child = openHelper(spawn, nativeBin);
-      child.once("error", () => finish(null));
-      child.stdin.once("error", () => finish(null));
-      child.stdout.once("error", () => finish(null));
-      child.stdout.setEncoding("utf8").on("data", (chunk) => {
-        out += chunk;
-        if (out.length > 24 * 1024 * 1024) finish(null);
-      });
-      child.once("close", (code) => {
-        if (code !== 0) return finish(null);
-        try {
-          const parsed = JSON.parse(out.trim());
-          logger.info("uia", `rust op ${Date.now() - startedAt}ms ok`);
-          finish(parsed);
-        } catch {
-          finish(null);
-        }
-      });
-      child.stdin.end(JSON.stringify({ self: process.pid, ...payload }) + "\n");
-    } catch {
-      finish(null);
-    }
-  });
+function resetCaptureCache() {
+  lastCapture = { key: "", hash: "", image: "" };
 }
 
-async function captureFrame(privateApp = lockConfig.privateApp) {
+function createDaemon(start, nativeBin) {
+  let child = null;
+  let buffer = "";
+  let nextId = 1;
+  let queue = Promise.resolve();
+  let current = null;
+
+  const dispose = () => {
+    const active = current;
+    current = null;
+    buffer = "";
+    const proc = child;
+    child = null;
+    if (proc && proc.exitCode === null) proc.kill();
+    active?.fail();
+  };
+
+  const ensure = () => {
+    if (child && child.exitCode === null) return child;
+    buffer = "";
+    child = openHelper(start, nativeBin);
+    child.once("error", dispose);
+    child.stdin.once("error", dispose);
+    child.stdout.once("error", dispose);
+    child.once("close", dispose);
+    child.stdout.setEncoding("utf8").on("data", (chunk) => {
+      if (!current) return;
+      buffer += chunk;
+      if (buffer.length > 24 * 1024 * 1024) return dispose();
+      let nl;
+      while ((nl = buffer.indexOf("\n")) !== -1) {
+        const line = buffer.slice(0, nl).trim();
+        buffer = buffer.slice(nl + 1);
+        if (!line) continue;
+        try {
+          const msg = JSON.parse(line);
+          if (current && msg && msg.id === current.id) {
+            current.onMessage(msg);
+          }
+        } catch {
+          dispose();
+          return;
+        }
+      }
+    });
+    return child;
+  };
+
+  const send = (payload, timeoutMs = 2000, onReply = null) => {
+    const job = queue.then(
+      () =>
+        new Promise((resolve) => {
+          const startedAt = Date.now();
+          const id = nextId++;
+          let done = false;
+          const finish = (val) => {
+            if (done) return;
+            done = true;
+            clearTimeout(timer);
+            if (current?.id === id) current = null;
+            resolve(val);
+          };
+          const timer = setTimeout(() => {
+            dispose();
+            finish(null);
+          }, timeoutMs);
+          try {
+            const proc = ensure();
+            current = {
+              id,
+              fail: () => finish(null),
+              onMessage: async (msg) => {
+                if (!msg.ok) return finish(null);
+                if (onReply) {
+                  const next = await onReply(msg.data, proc);
+                  if (next === "wait") return;
+                  logger.info("uia", `rust daemon ${Date.now() - startedAt}ms`);
+                  return finish(next);
+                }
+                logger.info("uia", `rust daemon ${Date.now() - startedAt}ms`);
+                finish(msg.data);
+              },
+            };
+            proc.stdin.write(JSON.stringify({ id, self: process.pid, ...payload }) + "\n");
+          } catch {
+            dispose();
+            finish(null);
+          }
+        }),
+    );
+    queue = job.catch(() => {});
+    return job;
+  };
+
+  return { send, dispose };
+}
+
+let sharedDaemon = null;
+function getDaemon() {
+  const nativeBin = process.platform === "win32" && nativeHelperPath();
+  if (!nativeBin) return null;
+  if (!sharedDaemon) sharedDaemon = createDaemon(spawn, nativeBin);
+  return sharedDaemon;
+}
+
+function closeDaemon() {
+  sharedDaemon?.dispose();
+  sharedDaemon = null;
+  resetCaptureCache();
+}
+
+function runNativeCommand(payload, timeoutMs = 1800) {
+  const daemon = getDaemon();
+  if (!daemon) return Promise.resolve(null);
+  return daemon.send(payload, timeoutMs);
+}
+
+async function captureFrame(privateApp = lockConfig.privateApp, display) {
+  const key = `${privateApp || ""}:${display || 1}`;
   const res = await runNativeCommand(
     {
       capture: true,
       ...(privateApp ? { private_app: privateApp } : {}),
+      ...(Number.isInteger(display) && display > 0 ? { display } : {}),
+      ...(lastCapture.key === key && lastCapture.hash ? { last_hash: lastCapture.hash } : {}),
     },
     2600,
   );
-  return typeof res?.image === "string" && res.image.startsWith("data:image/jpeg;base64,")
-    ? res.image
-    : null;
+  if (!res || typeof res !== "object") return null;
+  if (res.unchanged && lastCapture.key === key && lastCapture.image) {
+    logger.info("capture", "rust d3d11 unchanged frame skipped");
+    return lastCapture.image;
+  }
+  if (typeof res.image === "string" && res.image.startsWith("data:image/jpeg;base64,")) {
+    lastCapture = { key, hash: String(res.hash || ""), image: res.image };
+    return res.image;
+  }
+  return null;
 }
 
 async function setFocusedValue(value, privateApp = lockConfig.privateApp) {
@@ -498,6 +590,16 @@ async function bgText(text, privateApp = lockConfig.privateApp) {
   return res === true;
 }
 
+async function humanHoldingModifier() {
+  const res = await runNativeCommand({ key_guard: true }, 600);
+  return res?.holding_modifier === true;
+}
+
+async function releaseHeldKeys() {
+  const res = await runNativeCommand({ release_keys: true }, 800);
+  return res?.released === true;
+}
+
 function createAdapter(start = process.platform === "win32" && spawn) {
   const useNative = start === spawn;
   function run(method, options) {
@@ -530,6 +632,36 @@ function createAdapter(start = process.platform === "win32" && spawn) {
         request.y = point.y;
       }
       request.press = press;
+    }
+
+    if (useNative && nativeBin) {
+      const daemon = getDaemon();
+      if (daemon) {
+        const timeout = press ? 1850 : reading ? 4000 : 3000;
+        let confirmed = false;
+        return daemon
+          .send(request, timeout, async (reply, proc) => {
+            if (reading) return snapshotData(reply);
+            if (confirmed) return reply === true;
+            if (signal?.aborted || !sameTarget(reply, window, expected)) {
+              if (press) proc.stdin.write("cancel\n");
+              return false;
+            }
+            if (!press) return true;
+            if (check && (await check()) === false) {
+              proc.stdin.write("cancel\n");
+              return false;
+            }
+            if (signal?.aborted) {
+              proc.stdin.write("cancel\n");
+              return false;
+            }
+            confirmed = true;
+            proc.stdin.write("invoke\n");
+            return "wait";
+          })
+          .then((val) => (val === null ? failure : val));
+      }
     }
 
     return new Promise((resolve) => {
@@ -623,11 +755,16 @@ function createAdapter(start = process.platform === "win32" && spawn) {
 
 module.exports = {
   createAdapter,
+  createDaemon,
+  closeDaemon,
+  resetCaptureCache,
   nativeHelperPath,
   setLock,
   captureFrame,
   setFocusedValue,
   bgClick,
   bgText,
+  humanHoldingModifier,
+  releaseHeldKeys,
   ...createAdapter(),
 };

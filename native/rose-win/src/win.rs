@@ -2,6 +2,7 @@ use std::collections::HashSet;
 use std::time::{Duration, Instant};
 
 use windows::Win32::Foundation::{CloseHandle, FILETIME, HANDLE, HWND, LPARAM, POINT, RECT, WAIT_TIMEOUT, WPARAM};
+use windows::Win32::Graphics::Dwm::{DWMWA_CLOAKED, DwmGetWindowAttribute};
 use windows::Win32::Graphics::Gdi::ScreenToClient;
 use windows::Win32::System::Com::{
     CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx,
@@ -25,15 +26,16 @@ use windows::Win32::UI::HiDpi::{
     DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetProcessDpiAwarenessContext,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    GA_ROOT, GUITHREADINFO, GetAncestor, GetForegroundWindow, GetGUIThreadInfo, GetWindowRect,
-    GetWindowThreadProcessId, IsIconic, IsWindowVisible, PostMessageW, WM_CHAR, WM_LBUTTONDOWN,
-    WM_LBUTTONUP, WindowFromPoint,
+    GA_ROOT, GUITHREADINFO, GWL_EXSTYLE, GetAncestor, GetForegroundWindow, GetGUIThreadInfo,
+    GetWindowLongPtrW, GetWindowRect, GetWindowThreadProcessId, IsIconic, IsWindowVisible,
+    PostMessageW, WM_CHAR, WM_LBUTTONDOWN, WM_LBUTTONUP, WS_EX_APPWINDOW, WS_EX_TOOLWINDOW,
+    WindowFromPoint,
 };
 use windows::core::{BSTR, PWSTR};
 
 use crate::protocol::{
     ControlInfo, Response, app_matches, control_identity, filetime_ticks, is_excluded, is_field,
-    role_name, sha256_hex, should_activate,
+    is_window_eligible, role_name, sha256_hex, should_activate,
 };
 
 const MAX_CONTROLS: usize = 96;
@@ -92,13 +94,41 @@ pub fn process_name(pid: u32) -> Option<String> {
     full.rsplit(['\\', '/']).next().map(|s| s.to_string())
 }
 
+/// Reject cloaked DWM windows (other virtual desktops, suspended UWP) and tool windows.
+pub fn window_eligible(hwnd: HWND) -> bool {
+    if hwnd.0.is_null() {
+        return false;
+    }
+    // SAFETY: plain read-only window visibility and DWM attribute queries.
+    unsafe {
+        let visible = IsWindowVisible(hwnd).as_bool();
+        let iconic = IsIconic(hwnd).as_bool();
+        let mut cloaked: u32 = 0;
+        let _ = DwmGetWindowAttribute(
+            hwnd,
+            DWMWA_CLOAKED,
+            (&mut cloaked as *mut u32).cast::<std::ffi::c_void>(),
+            size_of::<u32>() as u32,
+        );
+        let ex_style = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
+        is_window_eligible(
+            visible,
+            iconic,
+            cloaked,
+            ex_style,
+            WS_EX_TOOLWINDOW.0 as isize,
+            WS_EX_APPWINDOW.0 as isize,
+        )
+    }
+}
+
 pub fn resolve_private_hwnd(private_app: Option<&str>, self_pid: u32) -> Result<Option<HWND>, String> {
     let Some(filter) = private_app.map(str::trim).filter(|s| !s.is_empty()) else {
         return Ok(None);
     };
     let fg = unsafe { GetForegroundWindow() };
-    if fg.0.is_null() {
-        return Err("private_app: no foreground window".into());
+    if !window_eligible(fg) {
+        return Err("private_app: foreground window hidden or cloaked".into());
     }
     let pid = pid_of(fg);
     if pid == 0 || pid == self_pid {
@@ -193,20 +223,18 @@ impl ActiveView {
             return Err("foreground app is excluded".into());
         }
 
-        // SAFETY: visibility and iconic checks on foreground window.
-        let visible = unsafe { IsWindowVisible(hwnd).as_bool() && !IsIconic(hwnd).as_bool() };
-        if !visible {
-            return Err("foreground window not visible".into());
+        // SAFETY: visibility, iconic, cloaked, and tool-window checks on foreground window.
+        if !window_eligible(hwnd) {
+            return Err("foreground window not visible or cloaked".into());
         }
         let mut win_rect = RECT::default();
         // SAFETY: valid out RECT pointer.
         unsafe { GetWindowRect(hwnd, &mut win_rect) }.map_err(|e| format!("rect: {e}"))?;
         let start_ticks =
             process_start_ticks(owner_pid).ok_or_else(|| "missing start time".to_string())?;
-        let window_token = sha256_hex(&format!(
-            "{owner_pid}:{start_ticks}:{}",
-            hwnd.0 as usize as isize
-        ));
+        let window_token = sha256_hex(
+            format!("{owner_pid}:{start_ticks}:{}", hwnd.0 as usize as isize).as_bytes(),
+        );
 
         // SAFETY: CUIAutomation + subtree cache setup.
         let (uia, cache, root) = unsafe {
@@ -268,13 +296,12 @@ impl ActiveView {
     }
 
     pub fn is_active(&self) -> bool {
-        // SAFETY: Win32 foreground window verification.
+        // SAFETY: Win32 foreground window verification including cloaked check.
         unsafe {
             !self.hwnd.0.is_null()
                 && GetForegroundWindow() == self.hwnd
                 && pid_of(self.hwnd) == self.owner_pid
-                && IsWindowVisible(self.hwnd).as_bool()
-                && !IsIconic(self.hwnd).as_bool()
+                && window_eligible(self.hwnd)
         }
     }
 
