@@ -89,10 +89,14 @@ function mail(page) {
   page.once("did-finish-load", () => {
     const early = waiting;
     waiting = null;
+    if (page.isDestroyed?.()) return;
     for (const message of early) page.send(...message);
   });
-  return (...message) =>
-    waiting ? void waiting.push(message) : page.send(...message);
+  return (...message) => {
+    if (page.isDestroyed?.()) return;
+    if (waiting) waiting.push(message);
+    else page.send(...message);
+  };
 }
 
 module.exports = {

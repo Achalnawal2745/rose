@@ -342,9 +342,10 @@ const ui = (name, data) => {
         }[data.kind] || "Response available",
       );
   }
+  if (!bar || bar.isDestroyed()) return;
   return toBar
     ? toBar("ui", name, data)
-    : bar && !bar.isDestroyed() && bar.webContents.send("ui", name, data);
+    : bar.webContents.send("ui", name, data);
 };
 // What the menu says while something happens.
 let doingNow = "";

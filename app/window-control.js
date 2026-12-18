@@ -19,6 +19,28 @@ const operations = [
   "snap_left",
   "snap_right",
 ];
+// Windows 11 UWP apps run inside ApplicationFrameHost.exe; identify them by title.
+const titled = {
+  calculator: /^(?:calculator|कैलकुलेटर)$/i,
+  settings: /^settings$/i,
+  camera: /^camera$/i,
+  whatsapp: /^whatsapp$/i,
+  teams: /teams/i,
+};
+function matchesWindow({ exe, cls, title }, app) {
+  if (app === "files" && cls !== "CabinetWClass") return false;
+  if (["chrome", "edge"].includes(app) && cls !== "Chrome_WidgetWin_1")
+    return false;
+  const id = String(exe || "").toLowerCase();
+  if (!id) return false;
+  if (id === apps[app][0]) return true;
+  const wantTitle = titled[app];
+  return (
+    !!wantTitle &&
+    id === "applicationframehost.exe" &&
+    wantTitle.test(String(title || "").trim())
+  );
+}
 function windowCommand(input) {
   const s = input
     .toLowerCase()
@@ -72,6 +94,7 @@ function windowsBackend() {
   const next = user.func("void *GetWindow(void *, uint32_t)");
   const visible = user.func("int IsWindowVisible(void *)");
   const name = user.func("int GetClassNameW(void *, void *, int)");
+  const text = user.func("int GetWindowTextW(void *, void *, int)");
   const show = user.func("int ShowWindowAsync(void *, int)");
   const post = user.func(
     "int PostMessageW(void *, uint32_t, uintptr_t, intptr_t)",
@@ -87,10 +110,13 @@ function windowsBackend() {
     if (!hwnd || !visible(hwnd) || next(hwnd, 4)) return false;
     const buf = Buffer.alloc(512);
     const cls = buf.toString("utf16le", 0, 2 * name(hwnd, buf, 256));
-    if (app === "files" && cls !== "CabinetWClass") return false;
-    if (["chrome", "edge"].includes(app) && cls !== "Chrome_WidgetWin_1")
-      return false;
-    return identify(hwnd)?.id.toLowerCase() === apps[app][0];
+    const exe = identify(hwnd)?.id;
+    let title = "";
+    if (titled[app] && exe?.toLowerCase() === "applicationframehost.exe") {
+      const tbuf = Buffer.alloc(1024);
+      title = tbuf.toString("utf16le", 0, 2 * text(hwnd, tbuf, 512));
+    }
+    return matchesWindow({ exe, cls, title }, app);
   }
   function select(app) {
     const found = [],
@@ -222,6 +248,7 @@ module.exports = {
   operations,
   placement,
   choose,
+  matchesWindow,
   planWindow,
   windowCommand,
 };

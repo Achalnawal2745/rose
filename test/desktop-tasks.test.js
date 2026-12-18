@@ -4,7 +4,8 @@ const fs = require("node:fs/promises");
 const path = require("node:path");
 const os = require("node:os");
 const { local, validate } = require("../app/commands");
-const { choose, placement } = require("../app/window-control");
+const { choose, matchesWindow, placement } = require("../app/window-control");
+const { mail } = require("../app/visibility");
 const { gmailURL, TaskFiles } = require("../app/task-files");
 const { wheelPath } = require("../app/motion");
 const { Guard } = require("../app/controls/guard");
@@ -229,4 +230,32 @@ test("file selection uses an exact name, defers duplicates to the user and honor
     /cancelled/,
   );
   assert.equal(files.current, null);
+});
+
+test("UWP hosted Calculator matches window control and destroyed bar mail never throws", () => {
+  assert.equal(
+    matchesWindow(
+      { exe: "ApplicationFrameHost.exe", cls: "ApplicationFrameWindow", title: "Calculator" },
+      "calculator",
+    ),
+    true,
+  );
+  assert.equal(
+    matchesWindow(
+      { exe: "ApplicationFrameHost.exe", cls: "ApplicationFrameWindow", title: "Settings" },
+      "calculator",
+    ),
+    false,
+  );
+  let destroyed = false;
+  let sent = 0;
+  const send = mail({
+    once: () => {},
+    isDestroyed: () => destroyed,
+    send: () => sent++,
+  });
+  send("ui", "status");
+  destroyed = true;
+  assert.doesNotThrow(() => send("ui", "silence"));
+  assert.equal(sent, 0);
 });
