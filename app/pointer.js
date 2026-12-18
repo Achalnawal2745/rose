@@ -27,7 +27,7 @@ class Pointer {
       // Windows can keep it there, whatever the hand does.
       this.driver.pin?.(place);
       // Apps need a moment to notice what is under the pointer.
-      await this.delay(15);
+      await this.delay(8);
       await check();
       // A hand on the mouse may have moved it meanwhile. Moving again is safe.
       // The click itself says where it belongs.
@@ -35,7 +35,7 @@ class Pointer {
       if (now.x !== target.x || now.y !== target.y)
         await this.driver.move(place);
       await act(place);
-      await this.delay(30);
+      await this.delay(15);
     } finally {
       this.driver.unpin?.();
       const now = this.cursor();
@@ -65,8 +65,8 @@ class Unseen {
       return picture();
     if (!this.reading++) this.win.setOpacity(0);
     try {
-      // A shared screen sends 24 pictures a second. Wait for a fresh one.
-      await this.delay(120);
+      // Wait briefly for a clean frame after fading the pointer overlay.
+      await this.delay(65);
       return await picture();
     } finally {
       if (!--this.reading && !this.win.isDestroyed()) this.win.setOpacity(1);

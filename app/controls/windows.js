@@ -1,6 +1,25 @@
 const { spawn } = require("node:child_process");
+const { existsSync } = require("node:fs");
 const { win32: path } = require("node:path");
 const { cleanName } = require("./map");
+
+const nativeRoles = new Set([
+  "button",
+  "link",
+  "tab",
+  "checkbox",
+  "radio",
+  "menuitem",
+  "switch",
+]);
+
+function nativeHelperPath() {
+  const file = path.join(__dirname, "..", "..", "assets", "win", "rose-win.exe");
+  const unpacked = file.replace(/app\.asar(?=[\\/])/i, "app.asar.unpacked");
+  if (existsSync(unpacked)) return unpacked;
+  if (existsSync(file)) return file;
+  return null;
+}
 
 // Windows PowerShell ships with the .NET Framework UI Automation client. Keep
 // it out of Electron's UI thread: a single provider call can block indefinitely.
@@ -331,8 +350,21 @@ function sameTarget(reply, window, expected) {
   );
 }
 
-function openHelper(start) {
+function openHelper(start, nativeBin) {
   const { SystemRoot = "C:\\Windows", TEMP, TMP } = process.env;
+  if (nativeBin) {
+    return start(nativeBin, [], {
+      shell: false,
+      windowsHide: true,
+      stdio: ["pipe", "pipe", "ignore"],
+      env: {
+        SystemRoot,
+        WINDIR: SystemRoot,
+        TEMP,
+        TMP,
+      },
+    });
+  }
   const dir = path.join(SystemRoot, "System32", "WindowsPowerShell", "v1.0");
   return start(
     path.join(dir, "powershell.exe"),
@@ -363,17 +395,22 @@ function openHelper(start) {
 }
 
 function createAdapter(start = process.platform === "win32" && spawn) {
+  const useNative = start === spawn;
   function run(method, options) {
     const { window, control, signal, check, point } = options ?? {};
     const reading = method === "snapshot",
       press = method === "press";
     const failure = reading ? null : false;
     if (!start || signal?.aborted) return Promise.resolve(failure);
+    const nativeBin = useNative ? nativeHelperPath() : null;
     const request = { self: process.pid };
     let expected;
     if (!reading) {
       expected = item(control);
-      if (!token(window) || !expected || (press && expected.role !== "button"))
+      const allowedRole = nativeBin
+        ? nativeRoles.has(expected?.role)
+        : expected?.role === "button";
+      if (!token(window) || !expected || (press && !allowedRole))
         return Promise.resolve(false);
       request.window = window;
       request.x = Math.floor(expected.x + expected.width / 2);
@@ -403,13 +440,12 @@ function createAdapter(start = process.platform === "win32" && spawn) {
         resolve(value);
       };
       const cancel = () => finish(failure);
-      // PowerShell and the UIA compile take over a second on a cold start.
-      // Reads may wait longer. An activation keeps its short deadline.
+      // Native COM UIA completes in milliseconds; PowerShell needs extra startup margin.
       const timeout = press ? 1850 : reading ? 4000 : 3000,
         deadline = performance.now() + timeout;
       const timer = setTimeout(cancel, timeout);
       try {
-        child = openHelper(start);
+        child = openHelper(start, nativeBin);
         signal?.addEventListener("abort", cancel, { once: true });
         child.once("error", cancel);
         child.stdin.once("error", cancel);
@@ -465,4 +501,4 @@ function createAdapter(start = process.platform === "win32" && spawn) {
   };
 }
 
-module.exports = { createAdapter, ...createAdapter() };
+module.exports = { createAdapter, nativeHelperPath, ...createAdapter() };

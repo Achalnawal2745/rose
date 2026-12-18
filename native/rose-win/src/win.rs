@@ -1,0 +1,497 @@
+use std::collections::HashSet;
+use std::time::{Duration, Instant};
+
+use windows::Win32::Foundation::{CloseHandle, FILETIME, HANDLE, HWND, POINT, RECT, WAIT_TIMEOUT};
+use windows::Win32::System::Com::{
+    CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx,
+};
+use windows::Win32::System::Threading::{
+    GetProcessTimes, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE,
+    WaitForSingleObject,
+};
+use windows::Win32::UI::Accessibility::{
+    CUIAutomation, IUIAutomation, IUIAutomationCacheRequest, IUIAutomationElement,
+    IUIAutomationExpandCollapsePattern, IUIAutomationInvokePattern,
+    IUIAutomationLegacyIAccessiblePattern, IUIAutomationSelectionItemPattern,
+    IUIAutomationTogglePattern, TreeScope_Subtree, UIA_AutomationIdPropertyId,
+    UIA_BoundingRectanglePropertyId, UIA_ControlTypePropertyId, UIA_ExpandCollapsePatternId,
+    UIA_InvokePatternId, UIA_IsEnabledPropertyId, UIA_IsPasswordPropertyId,
+    UIA_LegacyIAccessiblePatternId, UIA_NamePropertyId, UIA_PROPERTY_ID, UIA_ProcessIdPropertyId,
+    UIA_SelectionItemPatternId, UIA_TogglePatternId,
+};
+use windows::Win32::UI::HiDpi::{
+    DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetProcessDpiAwarenessContext,
+};
+use windows::Win32::UI::WindowsAndMessaging::{
+    GetForegroundWindow, GetWindowRect, GetWindowThreadProcessId, IsIconic, IsWindowVisible,
+    WindowFromPoint,
+};
+
+use crate::protocol::{
+    ControlInfo, Response, control_identity, filetime_ticks, is_field, role_name, sha256_hex,
+    should_activate,
+};
+
+const MAX_CONTROLS: usize = 96;
+const MAX_NODES: usize = 1200;
+const MAX_DEPTH: usize = 32;
+const WALK_BUDGET: Duration = Duration::from_millis(550);
+
+struct ProcessHandle(HANDLE);
+
+impl Drop for ProcessHandle {
+    fn drop(&mut self) {
+        // SAFETY: HANDLE came from OpenProcess and is closed once.
+        unsafe {
+            let _ = CloseHandle(self.0);
+        }
+    }
+}
+
+fn pid_of(hwnd: HWND) -> u32 {
+    let mut pid = 0u32;
+    // SAFETY: valid out pointer; invalid HWND returns 0.
+    unsafe {
+        GetWindowThreadProcessId(hwnd, Some(&mut pid));
+    }
+    pid
+}
+
+fn process_start_ticks(pid: u32) -> Option<u64> {
+    if pid == 0 {
+        return None;
+    }
+    // SAFETY: OpenProcess query + SYNCHRONIZE handle owned by ProcessHandle.
+    let proc = unsafe {
+        OpenProcess(
+            PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_SYNCHRONIZE,
+            false,
+            pid,
+        )
+    }
+    .ok()
+    .map(ProcessHandle)?;
+    // SAFETY: zero-wait checks whether process is still running.
+    if unsafe { WaitForSingleObject(proc.0, 0) } != WAIT_TIMEOUT {
+        return None;
+    }
+    let (mut created, mut exited, mut kernel, mut user) = (
+        FILETIME::default(),
+        FILETIME::default(),
+        FILETIME::default(),
+        FILETIME::default(),
+    );
+    // SAFETY: four valid out pointers.
+    unsafe { GetProcessTimes(proc.0, &mut created, &mut exited, &mut kernel, &mut user) }.ok()?;
+    let ticks = filetime_ticks(created.dwLowDateTime, created.dwHighDateTime);
+    (ticks != 0).then_some(ticks)
+}
+
+#[derive(Clone)]
+struct CachedItem {
+    element: IUIAutomationElement,
+    info: ControlInfo,
+}
+
+pub struct ActiveView {
+    hwnd: HWND,
+    owner_pid: u32,
+    self_pid: u32,
+    win_rect: RECT,
+    pub window_token: String,
+    uia: IUIAutomation,
+    cache: IUIAutomationCacheRequest,
+    root: IUIAutomationElement,
+    items: Vec<CachedItem>,
+    seen_ids: HashSet<String>,
+    target_id: Option<String>,
+    visited: usize,
+    started: Instant,
+}
+
+impl ActiveView {
+    pub fn init(self_pid: u32) -> Result<Self, String> {
+        if self_pid == 0 {
+            return Err("invalid self pid".into());
+        }
+        // SAFETY: Initialize DPI awareness and MTA COM once per process.
+        unsafe {
+            let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+            let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
+        }
+
+        // SAFETY: foreground window query.
+        let hwnd = unsafe { GetForegroundWindow() };
+        if hwnd.0.is_null() {
+            return Err("no foreground window".into());
+        }
+        let owner_pid = pid_of(hwnd);
+        if owner_pid == 0 || owner_pid == self_pid {
+            return Err("foreground window belongs to self or invalid pid".into());
+        }
+        // SAFETY: visibility and iconic checks on foreground window.
+        let visible = unsafe { IsWindowVisible(hwnd).as_bool() && !IsIconic(hwnd).as_bool() };
+        if !visible {
+            return Err("foreground window not visible".into());
+        }
+        let mut win_rect = RECT::default();
+        // SAFETY: valid out RECT pointer.
+        unsafe { GetWindowRect(hwnd, &mut win_rect) }.map_err(|e| format!("rect: {e}"))?;
+        let start_ticks =
+            process_start_ticks(owner_pid).ok_or_else(|| "missing start time".to_string())?;
+        let window_token = sha256_hex(&format!(
+            "{owner_pid}:{start_ticks}:{}",
+            hwnd.0 as usize as isize
+        ));
+
+        // SAFETY: CUIAutomation + subtree cache setup.
+        let (uia, cache, root) = unsafe {
+            let uia: IUIAutomation =
+                CoCreateInstance(&CUIAutomation, None, CLSCTX_INPROC_SERVER)
+                    .map_err(|e| format!("CUIAutomation: {e}"))?;
+            let cache = uia
+                .CreateCacheRequest()
+                .map_err(|e| format!("cache: {e}"))?;
+            for id in [
+                UIA_ControlTypePropertyId.0,
+                UIA_ProcessIdPropertyId.0,
+                UIA_IsPasswordPropertyId.0,
+                UIA_IsEnabledPropertyId.0,
+                UIA_BoundingRectanglePropertyId.0,
+                UIA_AutomationIdPropertyId.0,
+                UIA_NamePropertyId.0,
+            ] {
+                cache
+                    .AddProperty(UIA_PROPERTY_ID(id))
+                    .map_err(|e| format!("prop: {e}"))?;
+            }
+            cache
+                .SetTreeScope(TreeScope_Subtree)
+                .map_err(|e| format!("scope: {e}"))?;
+            let cond = uia
+                .ControlViewCondition()
+                .map_err(|e| format!("cond: {e}"))?;
+            cache
+                .SetTreeFilter(&cond)
+                .map_err(|e| format!("filter: {e}"))?;
+            let root = uia
+                .ElementFromHandleBuildCache(hwnd, &cache)
+                .map_err(|e| format!("root: {e}"))?;
+            let root_pid = root.CachedProcessId().unwrap_or(0) as u32;
+            let root_pwd = root.CachedIsPassword().map(|b| b.as_bool()).unwrap_or(true);
+            let root_enabled = root.CachedIsEnabled().map(|b| b.as_bool()).unwrap_or(false);
+            if root_pid == self_pid || root_pwd || !root_enabled {
+                return Err("root blocked or disabled".into());
+            }
+            (uia, cache, root)
+        };
+
+        Ok(Self {
+            hwnd,
+            owner_pid,
+            self_pid,
+            win_rect,
+            window_token,
+            uia,
+            cache,
+            root,
+            items: Vec::with_capacity(MAX_CONTROLS),
+            seen_ids: HashSet::with_capacity(MAX_CONTROLS),
+            target_id: None,
+            visited: 0,
+            started: Instant::now(),
+        })
+    }
+
+    pub fn is_active(&self) -> bool {
+        // SAFETY: Win32 foreground window verification.
+        unsafe {
+            !self.hwnd.0.is_null()
+                && GetForegroundWindow() == self.hwnd
+                && pid_of(self.hwnd) == self.owner_pid
+                && IsWindowVisible(self.hwnd).as_bool()
+                && !IsIconic(self.hwnd).as_bool()
+        }
+    }
+
+    fn point_in_owner(&self, x: i32, y: i32) -> bool {
+        if x < self.win_rect.left
+            || x >= self.win_rect.right
+            || y < self.win_rect.top
+            || y >= self.win_rect.bottom
+        {
+            return false;
+        }
+        // SAFETY: WindowFromPoint + pid check prevents reading covered windows.
+        let hit = unsafe { WindowFromPoint(POINT { x, y }) };
+        !hit.0.is_null() && pid_of(hit) == self.owner_pid
+    }
+
+    fn has_toggle(el: &IUIAutomationElement) -> bool {
+        // SAFETY: UIA pattern availability query on live element.
+        unsafe {
+            el.GetCurrentPatternAs::<IUIAutomationTogglePattern>(UIA_TogglePatternId)
+                .is_ok()
+        }
+    }
+
+    fn can_activate_role(el: &IUIAutomationElement, role: &str) -> bool {
+        if !should_activate(role) {
+            return false;
+        }
+        // SAFETY: UIA pattern checks on live element.
+        unsafe {
+            el.GetCurrentPatternAs::<IUIAutomationInvokePattern>(UIA_InvokePatternId)
+                .is_ok()
+                || el
+                    .GetCurrentPatternAs::<IUIAutomationTogglePattern>(UIA_TogglePatternId)
+                    .is_ok()
+                || el
+                    .GetCurrentPatternAs::<IUIAutomationSelectionItemPattern>(
+                        UIA_SelectionItemPatternId,
+                    )
+                    .is_ok()
+                || el
+                    .GetCurrentPatternAs::<IUIAutomationExpandCollapsePattern>(
+                        UIA_ExpandCollapsePatternId,
+                    )
+                    .is_ok()
+                || el
+                    .GetCurrentPatternAs::<IUIAutomationLegacyIAccessiblePattern>(
+                        UIA_LegacyIAccessiblePatternId,
+                    )
+                    .and_then(|p| p.CurrentDefaultAction())
+                    .is_ok_and(|a| !a.is_empty())
+        }
+    }
+
+    fn read_control(&self, el: &IUIAutomationElement) -> Option<(i32, ControlInfo)> {
+        // SAFETY: reading cached properties populated by ElementFromHandleBuildCache.
+        unsafe {
+            let pid = el.CachedProcessId().unwrap_or(0) as u32;
+            let enabled = el.CachedIsEnabled().map(|b| b.as_bool()).unwrap_or(false);
+            let password = el.CachedIsPassword().map(|b| b.as_bool()).unwrap_or(true);
+            let ctype = el.CachedControlType().map(|c| c.0).unwrap_or(0);
+            if pid == 0 || pid == self.self_pid || !enabled || password {
+                return None;
+            }
+            let r = el.CachedBoundingRectangle().ok()?;
+            let w = (r.right - r.left) as f64;
+            let h = (r.bottom - r.top) as f64;
+            if w < 1.0 || h < 1.0 {
+                return None;
+            }
+            let cx = (r.left as f64 + w / 2.0).floor() as i32;
+            let cy = (r.top as f64 + h / 2.0).floor() as i32;
+            if !self.point_in_owner(cx, cy) {
+                return None;
+            }
+            let is_button_or_split =
+                ctype == crate::protocol::control_type::BUTTON
+                    || ctype == crate::protocol::control_type::SPLIT_BUTTON;
+            let toggle = is_button_or_split && Self::has_toggle(el);
+            let role = role_name(ctype, toggle)?;
+            let raw_name = el.CachedName().map(|s| s.to_string()).unwrap_or_default();
+            let trimmed = raw_name.trim();
+            if trimmed.is_empty() || trimmed.chars().count() > 96 {
+                return None;
+            }
+            let id = control_identity(
+                pid,
+                ctype,
+                role,
+                &el.CachedAutomationId()
+                    .map(|s| s.to_string())
+                    .unwrap_or_default(),
+                trimmed,
+                [
+                    r.left as i64,
+                    r.top as i64,
+                    (r.right - r.left) as i64,
+                    (r.bottom - r.top) as i64,
+                ],
+            );
+            Some((
+                ctype,
+                ControlInfo {
+                    id,
+                    role: role.to_string(),
+                    name: trimmed.to_string(),
+                    x: r.left as f64,
+                    y: r.top as f64,
+                    width: w,
+                    height: h,
+                },
+            ))
+        }
+    }
+
+    fn visit(&mut self, el: &IUIAutomationElement, under_password: bool, depth: usize, collect_all: bool) {
+        if depth >= MAX_DEPTH
+            || self.visited >= MAX_NODES
+            || self.started.elapsed() >= WALK_BUDGET
+            || (collect_all && self.items.len() >= MAX_CONTROLS)
+        {
+            return;
+        }
+        self.visited += 1;
+        // SAFETY: inspecting cached subtree element.
+        let (pid, enabled, password, ctype) = unsafe {
+            (
+                el.CachedProcessId().unwrap_or(0) as u32,
+                el.CachedIsEnabled().map(|b| b.as_bool()).unwrap_or(false),
+                el.CachedIsPassword().map(|b| b.as_bool()).unwrap_or(true),
+                el.CachedControlType().map(|c| c.0).unwrap_or(0),
+            )
+        };
+        if pid == 0 || pid == self.self_pid || !enabled || password || under_password {
+            return;
+        }
+        if depth > 0 {
+            if let Some((_, info)) = self.read_control(el) {
+                if (collect_all || !self.seen_ids.contains(&info.id))
+                    && self.seen_ids.insert(info.id.clone())
+                {
+                    self.items.push(CachedItem {
+                        element: el.clone(),
+                        info,
+                    });
+                    if collect_all && self.items.len() >= MAX_CONTROLS {
+                        return;
+                    }
+                }
+            }
+        }
+        if is_field(ctype) {
+            return;
+        }
+        // SAFETY: cached children from single COM IPC walk.
+        if let Ok(children) = unsafe { el.GetCachedChildren() } {
+            let len = unsafe { children.Length() }.unwrap_or(0);
+            for i in 0..len {
+                if self.visited >= MAX_NODES
+                    || self.started.elapsed() >= WALK_BUDGET
+                    || (collect_all && self.items.len() >= MAX_CONTROLS)
+                {
+                    break;
+                }
+                if let Ok(child) = unsafe { children.GetElement(i) } {
+                    self.visit(&child, under_password || password, depth + 1, collect_all);
+                }
+            }
+        }
+    }
+
+    pub fn walk(&mut self) -> Response {
+        let root = self.root.clone();
+        self.visit(&root, false, 0, true);
+        Response {
+            window: self.window_token.clone(),
+            controls: self.items.iter().map(|it| it.info.clone()).collect(),
+        }
+    }
+
+    pub fn probe(&mut self, x: i32, y: i32, require_pressable: bool) -> Response {
+        if !self.point_in_owner(x, y) {
+            return Response {
+                window: self.window_token.clone(),
+                controls: Vec::new(),
+            };
+        }
+        let root = self.root.clone();
+        self.visit(&root, false, 0, false);
+        let px = x as f64;
+        let py = y as f64;
+        let best = self
+            .items
+            .iter()
+            .filter(|it| {
+                px >= it.info.x
+                    && py >= it.info.y
+                    && px < it.info.x + it.info.width
+                    && py < it.info.y + it.info.height
+                    && (!require_pressable || Self::can_activate_role(&it.element, &it.info.role))
+            })
+            .min_by(|a, b| {
+                let area_a = a.info.width * a.info.height;
+                let area_b = b.info.width * b.info.height;
+                area_a.total_cmp(&area_b)
+            });
+
+        if let Some(hit) = best {
+            self.target_id = Some(hit.info.id.clone());
+            return Response {
+                window: self.window_token.clone(),
+                controls: vec![hit.info.clone()],
+            };
+        }
+        Response {
+            window: self.window_token.clone(),
+            controls: Vec::new(),
+        }
+    }
+
+    pub fn press(&mut self) -> bool {
+        let Some(target_id) = self.target_id.clone() else {
+            return false;
+        };
+        if !self.is_active() {
+            return false;
+        }
+        // Re-read the active foreground window cache just before invoking so stale elements never activate.
+        // SAFETY: foreground HWND already verified as owned by `self.owner_pid`.
+        let Ok(root) = (unsafe { self.uia.ElementFromHandleBuildCache(self.hwnd, &self.cache) }) else {
+            return false;
+        };
+        self.items.clear();
+        self.seen_ids.clear();
+        self.visited = 0;
+        self.started = Instant::now();
+        self.visit(&root, false, 0, false);
+        let Some(hit) = self.items.iter().find(|it| it.info.id == target_id) else {
+            return false;
+        };
+        let fresh = &hit.element;
+        let role = hit.info.role.as_str();
+        // SAFETY: invoke matching UIA pattern cleanly on the verified live control.
+        unsafe {
+            match role {
+                "switch" | "checkbox" => {
+                    if let Ok(p) =
+                        fresh.GetCurrentPatternAs::<IUIAutomationTogglePattern>(UIA_TogglePatternId)
+                    {
+                        return p.Toggle().is_ok();
+                    }
+                }
+                "tab" | "radio" => {
+                    if let Ok(p) = fresh.GetCurrentPatternAs::<IUIAutomationSelectionItemPattern>(
+                        UIA_SelectionItemPatternId,
+                    ) {
+                        return p.Select().is_ok();
+                    }
+                }
+                _ => {}
+            }
+            if let Ok(p) =
+                fresh.GetCurrentPatternAs::<IUIAutomationInvokePattern>(UIA_InvokePatternId)
+            {
+                return p.Invoke().is_ok();
+            }
+            if let Ok(p) = fresh
+                .GetCurrentPatternAs::<IUIAutomationExpandCollapsePattern>(UIA_ExpandCollapsePatternId)
+            {
+                return p.Expand().is_ok();
+            }
+            if let Ok(p) = fresh
+                .GetCurrentPatternAs::<IUIAutomationLegacyIAccessiblePattern>(
+                    UIA_LegacyIAccessiblePatternId,
+                )
+            {
+                if p.CurrentDefaultAction().is_ok_and(|a| !a.is_empty()) {
+                    return p.DoDefaultAction().is_ok();
+                }
+            }
+            false
+        }
+    }
+}

@@ -1327,7 +1327,7 @@ async function showPointer({ x, y }) {
   overlay.showInactive();
   const slow = !!config.slow;
   overlay.webContents.send("mark", { action: "pointer", x, y, slow });
-  await delay(slow ? 720 : 220);
+  await delay(slow ? 720 : 80);
 }
 function tapPointer() {
   if (pointing) overlay.webContents.send("mark", { action: "tap" });
@@ -1567,7 +1567,9 @@ async function execute(steps, localOnly, resolveStep) {
           : await guard.before(s, check, {
               requireReview:
                 (!!resolveStep && reviewMode() !== "never") || askNext,
-              usePointer: process.platform === "win32",
+              usePointer:
+                process.platform === "win32" &&
+                !require("./controls/windows").nativeHelperPath(),
             });
       if (token !== epoch) throw Error("Cancelled");
       approved = !!before.reviewed;
@@ -1585,7 +1587,7 @@ async function execute(steps, localOnly, resolveStep) {
       };
       if (before.pressed) {
         tapPointer();
-        await delay(55);
+        await delay(config.slow ? 120 : 20);
         await verify();
         if (guard.unverified) break;
         continue;
@@ -1625,7 +1627,7 @@ async function execute(steps, localOnly, resolveStep) {
       }
       if (a === "open") {
         await openProgram(s.text);
-        if (!localOnly) await delay(220);
+        if (!localOnly) await delay(80);
         await verify();
         if (guard.unverified) break;
         continue;
@@ -1771,7 +1773,7 @@ async function execute(steps, localOnly, resolveStep) {
         }
       }
       if (a === "type") guard.wrote(s.text);
-      if (!localOnly) await delay(config.slow ? 250 : 55);
+      if (!localOnly) await delay(config.slow ? 250 : 20);
       await verify();
       changedStreak = 0;
       askNext = false;

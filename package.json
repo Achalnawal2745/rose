@@ -88,7 +88,8 @@
       ],
       "asarUnpack": [
         "app/*.ps1",
-        "app/wake.json"
+        "app/wake.json",
+        "assets/win/*.exe"
       ]
     },
     "icon": "assets/icon.png",

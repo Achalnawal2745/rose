@@ -39,6 +39,12 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
+      - name: Build and test native Rust Windows helper
+        run: |
+          cargo test --manifest-path native/rose-win/Cargo.toml
+          cargo build --release --manifest-path native/rose-win/Cargo.toml
+          New-Item -ItemType Directory -Force assets/win | Out-Null
+          Copy-Item native/rose-win/target/release/rose-win.exe assets/win/rose-win.exe
       - name: Build the installer and portable zip
         run: npx electron-builder --win --x64 --publish never
       - name: Upload to the release

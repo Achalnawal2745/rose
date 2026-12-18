@@ -451,7 +451,7 @@ class Guard {
     let frame = await next();
     let same = unchanged(frame);
     if (same) {
-      await this.delay(120);
+      await this.delay(70);
       frame = await next();
       same = unchanged(frame);
     }
@@ -459,7 +459,7 @@ class Guard {
     // finish, or the next step takes it for a change made by someone else.
     if (settle && local && (arrived || !same))
       for (let i = 0; i < 6; i++) {
-        await this.delay(100);
+        await this.delay(60);
         const last = frame;
         frame = await next();
         same &&= unchanged(frame);
