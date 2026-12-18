@@ -26,7 +26,8 @@ use windows::Win32::System::Com::StructuredStorage::{CreateStreamOnHGlobal, IPro
 use windows::Win32::System::Com::{
     CLSCTX_INPROC_SERVER, CoCreateInstance, STATFLAG_NONAME, STATSTG, STREAM_SEEK_SET,
 };
-use windows::Win32::System::Threading::{GetCurrentProcessId, ProcessIdToSessionId};
+use windows::Win32::System::RemoteDesktop::ProcessIdToSessionId;
+use windows::Win32::System::Threading::GetCurrentProcessId;
 use windows::Win32::System::Variant::{
     VARIANT, VARIANT_0, VARIANT_0_0, VARIANT_0_0_0, VT_R4,
 };
