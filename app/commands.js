@@ -23,7 +23,6 @@ const appNames = [...Object.keys(programs), ...folders];
 if (process.platform === "win32") appNames.push(...windowsApps);
 // Names models often use for the same programs.
 const aliases = {
-  calc: "calculator",
   safari: "browser",
   "web browser": "browser",
   "default browser": "browser",
