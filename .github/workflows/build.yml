@@ -26,14 +26,14 @@ jobs:
           npx electron-builder --win --x64 --publish never
           Get-FileHash dist/Rose-*-win-x64-Setup.exe, dist/Rose-*-win-x64.zip -Algorithm SHA256 | ForEach-Object { "$($_.Hash.ToLowerInvariant())  $(Split-Path $_.Path -Leaf)" } | Set-Content dist/SHA256SUMS.txt
       - name: Upload Windows installer
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: Rose-Windows-Installer
           path: |
             dist/Rose-*-win-x64-Setup.exe
             dist/SHA256SUMS.txt
       - name: Upload Windows portable zip
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: Rose-Windows-Portable
           path: |
