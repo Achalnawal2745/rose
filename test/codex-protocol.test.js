@@ -180,3 +180,48 @@ test("closed Subscription ignores late ask and audio calls", async () => {
   assert.equal(frames, 0);
   assert.deepEqual(statuses, []);
 });
+
+test("ChatGPT uses audio capability for voice only and respects the saved text model", async () => {
+  const { Subscription } = require("../app/codex");
+  const models = [
+    { model: "text", inputModalities: ["image", "text"] },
+    { model: "hidden", hidden: true, inputModalities: ["image", "audio"] },
+    { model: "voice", inputModalities: ["image", "audio"] },
+    { model: "second", inputModalities: ["image", "audio"] },
+  ];
+  const started = [];
+  class Mock {
+    async account() {
+      return true;
+    }
+    async request(method, args) {
+      if (method === "model/list") return { data: models };
+      assert.equal(method, "thread/start");
+      started.push(args.model);
+      return { thread: { id: "mock" } };
+    }
+    close() {}
+  }
+  for (const [model, voiceSession] of [
+    ["text", false],
+    ["text", true],
+    ["second", true],
+  ]) {
+    const sub = new Subscription(
+      null,
+      { model, voiceSession, error: assert.fail },
+      Mock,
+    );
+    await sub.ready;
+    if (voiceSession) await sub.voiceReady();
+    sub.close();
+  }
+  models.splice(2);
+  const none = new Subscription(
+    null,
+    { model: "text", voiceSession: true, error: () => {} },
+    Mock,
+  );
+  await assert.rejects(none.voiceReady(), /microphone audio/);
+  assert.deepEqual(started, ["text", "voice", "second"]);
+});

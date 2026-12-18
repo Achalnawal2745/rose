@@ -457,3 +457,76 @@ test("an updater error while the restart prompt is open invalidates its confirma
   assert.ok(!events.includes("stop"));
   assert.ok(!events.includes("install"));
 });
+
+test("dashboard detects a Windows update and installs only the displayed version once", async () => {
+  const win = release("0.10.1", "win-x64-Setup.exe", "latest.yml");
+  const { client, engine, events } = fixture([], {
+    platform: "win32",
+    arch: "x64",
+    request: async () => Response.json([win]),
+  });
+  const phases = [];
+  client.changed = () => phases.push(client.status.phase);
+  client.announce = (version) => events.push(version);
+  client.enabled = true;
+  engine.checkForUpdates = async () => ({
+    isUpdateAvailable: true,
+    updateInfo: {
+      version: manifest.version,
+      files: [{ ...manifest.files[0], url: win.assets[0].name }],
+    },
+  });
+  await client.scan(true);
+  await client.scan(true);
+  await client.install("0.10.2");
+  assert.deepEqual(events, ["0.10.1"]);
+  await Promise.all([client.install("0.10.1"), client.install("0.10.1")]);
+  assert.deepEqual(events.slice(2), ["download", "stop", "install"]);
+  assert.deepEqual(phases, [
+    "available",
+    "available",
+    "downloading",
+    "installing",
+  ]);
+});
+test("dashboard waits for an active session and resumes without downloading twice", async () => {
+  let working = true;
+  const { client, events } = fixture([], { busy: () => working });
+  await client.scan();
+  await client.install("0.10.1");
+  assert.equal(client.status.phase, "waiting");
+  assert.ok(!events.includes("install"));
+  working = false;
+  await client.install("0.10.1");
+  assert.deepEqual(events.slice(1), ["download", "stop", "install"]);
+});
+test("dashboard rejects a mismatched manifest and lets the user retry", async () => {
+  const { client, engine, events } = fixture([]);
+  await client.scan();
+  const check = engine.checkForUpdates;
+  engine.checkForUpdates = async () => ({
+    isUpdateAvailable: true,
+    updateInfo: { ...manifest, version: "1.0.0" },
+  });
+  await client.install("0.10.1");
+  assert.equal(client.status.phase, "retry");
+  assert.ok(!events.includes("download"));
+  engine.checkForUpdates = check;
+  await client.install("0.10.1");
+  assert.equal(events.at(-1), "install");
+});
+test("disabled daily checks make no request and manual checks recover from offline", async () => {
+  let calls = 0;
+  const { client } = fixture([], {
+    request: async () => {
+      if (++calls === 1) throw Error("offline");
+      return Response.json([]);
+    },
+  });
+  await client.scan(true);
+  assert.equal(calls, 0);
+  await client.scan();
+  assert.equal(client.status.phase, "offline");
+  await client.scan();
+  assert.equal(client.status.phase, "current");
+});

@@ -1,7 +1,9 @@
 const {
   app,
   BrowserWindow,
+  dialog,
   globalShortcut,
+  Notification,
   ipcMain,
   screen,
   desktopCapturer,
@@ -37,7 +39,14 @@ const {
   languageInstructions,
   whisperLanguage,
 } = require("./languages");
-const { LocalCommands, overlayActions, folders, programs, validate } = require("./commands");
+const {
+  LocalCommands,
+  overlayActions,
+  folders,
+  programs,
+  validate,
+  local,
+} = require("./commands");
 const { windowsApps, openWindowsApp } = require("./windows-apps");
 const Live = require("./realtime");
 const { Gemini } = require("./gemini");
@@ -95,6 +104,7 @@ const {
   credentials,
   readKey,
   saveConfig,
+  sharesControls,
   codexModels,
   liveModels,
   slots,
@@ -107,6 +117,7 @@ const { checkKey, inspectServer } = require("./connections");
 const { trouble, unanswered, unsure } = require("./trouble");
 const { serviceName, isLive } = require("./ai");
 const { Hotkey, labels } = require("./hotkey");
+const { watchDoubleSpace } = require("./double-space");
 const { useConnectorFolder, installConnector } = require("./connector");
 const codex = require("./codex");
 const { OnDevice } = require("./on-device");
@@ -125,8 +136,8 @@ const {
   watchActiveWindow,
 } = require("./visibility");
 const { Pointer, Unseen } = require("./pointer");
-const { Guard, Changed, needsReview } = require("./controls/guard");
-const { humanPath, settleBeforeClick } = require("./motion");
+const { Guard, Changed, needsReview, missedClick } = require("./controls/guard");
+const { humanPath, settleBeforeClick, wheelPath } = require("./motion");
 const { Answer } = require("./controls/answer");
 const {
   frontApp,
@@ -135,6 +146,29 @@ const {
   keepFront,
   settledWindow,
 } = require("./controls/front");
+const { checkOpened } = require("./open-check");
+const { Desktop } = require("./desktop-state");
+const { Journal } = require("./journal");
+// Rose's own windows are never in the list.
+const ownNames = () =>
+  [
+    process.execPath && path.basename(process.execPath),
+    app.getName?.(),
+    "app.rose.desktop",
+  ].filter(Boolean);
+let openWindows;
+const desktop = () =>
+  (openWindows ??= new Desktop({
+    platform: process.platform,
+    self: ownNames(),
+  }));
+const journal = new Journal();
+function rememberAction(text) {
+  if (config.shareDesktop === true) journal.add(text);
+}
+const { operations, planWindow } = require("./window-control");
+const { TaskFiles, windowsChooser, gmailURL } = require("./task-files");
+const taskFiles = new TaskFiles((name) => app.getPath(name));
 const calculator = require("./calculator");
 const { Numbers, numberCommand } = require("./controls/numbers");
 const { platformAccess } = require("./controls/platform");
@@ -155,10 +189,12 @@ const { Login, LOGIN_FLAG } = require("./login");
 const {
   pointerMode,
   movedDuringAction,
-  watchMovement,
+  watchSettling,
+  alignWindowsPointer,
   foreground,
   typeWindowsText,
   macText,
+  displayMoved,
 } = require("./input-guard");
 const { language, translate } = require("./i18n");
 let locale = "en";
@@ -170,12 +206,17 @@ let visibility, toBar;
 const provider = () =>
   config.provider || availableKey(config, providerEnv) || "chatgpt";
 let auth;
+let chatAudioModels;
+function rememberModels(models) {
+  chatAudioModels = models.filter((m) => m.audio).map((m) => m.id);
+  return models;
+}
 async function account(login) {
   auth?.close("Sign-in cancelled.");
   const client = (auth = new Server());
   try {
     const list = async () =>
-      codexModels((await client.request("model/list")).data);
+      rememberModels(codexModels((await client.request("model/list")).data));
     if (await client.account()) return await list();
     if (!login) return [];
     const { authUrl, loginId } = await client.request("account/login/start", {
@@ -212,6 +253,7 @@ async function account(login) {
   }
 }
 const localOnlyMessage = "Try scroll, screenshot, open or label.";
+const movedTargetNote = "The target moved. No further input was sent.";
 function setupHandler(name, fn) {
   if (!waylandOnly) ipcMain.handle(name, fn);
 }
@@ -237,6 +279,9 @@ let bar,
   onDevice,
   live,
   voice = false,
+  awaitingMic = false,
+  // When the microphone was muted, or 0. Muted, nothing said leaves Rose.
+  muted = 0,
   busy = false,
   epoch = 0,
   previous,
@@ -269,7 +314,8 @@ let config = {},
   configPath,
   shortcut,
   barReady = false,
-  startedAtLogin = false;
+  startedAtLogin = false,
+  stopSpaceWatch;
 const ui = (name, data) => {
   if (hub) {
     if (name === "busy" && !data) hub.notify("sync");
@@ -278,6 +324,12 @@ const ui = (name, data) => {
       hub.notify("review", "Waiting for your approval");
     if (name === "reset") hub.notify("stop", "Desktop controls stopped");
     if (name === "prefs") hub.notify("prefs");
+    // The dashboard plays the mute and unmute sounds.
+    if (name === "muted")
+      hub.notify(
+        data ? "mute" : "unmute",
+        data ? "Microphone muted" : "Microphone on",
+      );
     if (name === "end")
       hub.notify(
         data.kind,
@@ -296,11 +348,39 @@ const ui = (name, data) => {
 };
 // What the menu says while something happens.
 let doingNow = "";
+// "Notepad kholo aur usme hello likho": the parts still to do, in order.
+let chain = [],
+  chainTimer,
+  chainId = 0,
+  lastPart = "";
 const status = (text) => {
   doingNow = text;
   ui("status", text);
 };
+// One tap on Space mutes Rose while it listens, and another unmutes it. The
+// microphone stays open, so unmuting is instant, but what it hears goes
+// nowhere: not to the AI or the question's answer.
+function setMuted(on) {
+  if (on && !voice) return;
+  if (on === !!muted) return;
+  muted = on ? performance.now() : 0;
+  ui("muted", on);
+}
+// Rose's own key presses reach the same keyboard state as the person's. A
+// Space that Rose sends (to pause a video, say) mustn't mute or stop it.
+let ownKeysUntil = 0;
+async function ownKeys(send) {
+  ownKeysUntil = Infinity;
+  try {
+    return await send();
+  } finally {
+    ownKeysUntil = performance.now() + 700;
+  }
+}
 // Show how a request ended: “done”, “reply”, “paused”, “missed” or “notice”.
+function stepNote(text) {
+  hub?.notify("step", text);
+}
 function end(kind, data) {
   ui("end", {
     kind,
@@ -444,11 +524,9 @@ const guard = new Guard({
   reviewMode,
   patchMatches: comparePatch,
 });
-// People who set up an earlier version keep the questions they chose then.
+// Rose is hands-free unless someone chose to review actions in Settings.
 function reviewMode() {
-  return reviewLevel
-    ? reviewLevel(config)
-    : config.reviewMode || "matters";
+  return config.reviewMode || "never";
 }
 // The answer to a question is always recognized on this computer. Without a
 // speech server here, people click or use the keys. It never goes to an AI.
@@ -519,7 +597,8 @@ const updates = new Updates({
   tr,
   app,
   shell,
-  busy: () => busy || voice,
+  Notification,
+  busy: () => busy || voice || reviewing() || hub?.occupied(),
   beforeRestart: () => stop(),
   // The bar asks, so the answer is one of its two buttons.
   ask: async ({ title, text, action }) => {
@@ -550,6 +629,19 @@ const updates = new Updates({
   },
 });
 let updateProgress = "";
+updates.changed = () => hub?.notify("updates");
+updates.announce = (version) => {
+  if (!Notification.isSupported()) return;
+  const notice = new Notification({
+    title: "Rose " + version + " is available",
+    body: "Open Rose to review the update.",
+  });
+  notice.on("click", () => hub?.show());
+  notice.show();
+};
+function scheduleUpdates() {
+  updates.schedule(config.automaticUpdates !== false, () => updates.scan(true));
+}
 // What the bar mentions when it has nothing else to say, one at a time. That it
 // asks less since the update, that it keeps itself up to date, and then each
 // update that’s waiting.
@@ -607,6 +699,10 @@ function tellNews() {
   });
 }
 async function checkForUpdates() {
+  if (hub) {
+    hub.show();
+    return updates.scan();
+  }
   await updates.check();
 }
 function write(next) {
@@ -619,7 +715,7 @@ function change(name, value) {
   if (name === "autoListen" && value && config.voice === false)
     throw Error("Turn on Voice first.");
   write(next);
-  if (name === "automaticUpdates") updates.schedule(value);
+  if (name === "automaticUpdates") scheduleUpdates();
   if (name === "show") applyPresence();
   if (name === "privateApp" || name === "excludeApps") syncAppLock();
   // These shape a session, so the next request starts a new one.
@@ -630,6 +726,7 @@ function change(name, value) {
       "speed",
       "localVoice",
       "voice",
+      "reviewMode",
       "privateApp",
       "excludeApps",
     ].includes(name)
@@ -658,6 +755,7 @@ function settings() {
     updateProgress,
     provider: connection,
     configured: configured(),
+    chatAudioModels,
     model: modelSettings(config, providerEnv)[connection] || chosen,
     models: modelSettings(config, providerEnv),
     locale,
@@ -672,7 +770,7 @@ function settings() {
     privateApp: config.privateApp || "",
     excludeApps: config.excludeApps || [],
     reviewMode: reviewMode(),
-    shareControls: config.shareControls === true,
+    shareControls: sharesControls(config, provider()),
     // Only these desktops can name their buttons.
     controlNames: !driver.hypr && !driver.gnome,
     pointerMode: pointerMode(config.pointerMode),
@@ -858,6 +956,10 @@ handle("connect", async (choice) => {
     !whisper &&
     !!routerList?.find((m) => m.id === model)?.audio;
   next.onboarded = !!config.onboarded;
+  if (!same) {
+    next.shareDesktop = false;
+    journal.clear();
+  }
   const before = reviewMode();
   write(next);
   chosen = "";
@@ -1201,6 +1303,7 @@ function cancel() {
   if (!numbers.active) clearOverlay();
 }
 function stop(message = "") {
+  dropChain();
   numbers.clear();
   shortcuts.reset();
   clearTimeout(idleTimer);
@@ -1217,6 +1320,8 @@ function stop(message = "") {
   closeLabelWorker();
   const listened = voice;
   voice = busy = holding = false;
+  awaitingMic = false;
+  muted = 0;
   // The dashboard plays the closing chime and listens for Hey Rose again.
   if (listened) hub?.notify("ended", "Voice session ended");
   visibility?.restore();
@@ -1247,10 +1352,16 @@ function finish(message, kind = "done") {
   busy = false;
   end(kind, message);
   if (kind === "reply" || kind === "done") hub?.speakReply(message);
+  // The next part of "X kholo aur usme Y" starts once this part is done. A
+  // question, a note or a problem stops the rest.
+  const carryOn = kind === "done" && !message.includes("?");
+  if (chain.length && carryOn && !voice) {
+    scheduleNext(lastPart, 250);
+  } else if (chain.length) dropChain();
   ui("busy", false);
   if (!voice) {
     windowsControls.stopCapture?.();
-    if (!numbers.active) globalShortcut.unregister("Escape");
+    if (!numbers.active && !chainTimer) globalShortcut.unregister("Escape");
     ui("release");
     clearTimeout(idleTimer);
     idleTimer = setTimeout(() => {
@@ -1273,7 +1384,13 @@ const pointer = new Pointer({
 });
 const tookMouse = (from, to) =>
   !ownPointer && movedDuringAction(config.pointerMode, from, to);
-let monitor;
+let monitor,
+  // A click on the bar leaves a hand on the mouse. It may still drift away
+  // from the button before the model has decided anything.
+  settleUntil = 0;
+const settleAfterBarClick = () => {
+  settleUntil = performance.now() + 350;
+};
 function disarm() {
   clearInterval(monitor);
   monitor = null;
@@ -1281,7 +1398,7 @@ function disarm() {
 function arm() {
   handBack();
   disarm();
-  const moved = watchMovement(config.pointerMode);
+  const moved = watchSettling(config.pointerMode, settleUntil);
   let reading = false;
   const id = (monitor = setInterval(
     async () => {
@@ -1312,7 +1429,10 @@ function arm() {
 }
 let requestId = 0;
 const requests = new Map();
-ipcMain.on("result", (_, id, value, error) => requests.get(id)?.(value, error));
+// Only the bar captures the screen. No other window may hand in a picture.
+ipcMain.on("result", (event, id, value, error) => {
+  if (ours(event)) requests.get(id)?.(value, error);
+});
 async function capture() {
   const output = await driver.monitor();
   const shot = await driver.screenshot(output.name);
@@ -1532,6 +1652,13 @@ function alreadyThere(name) {
 }
 // What the bar says while something happens. Never the words being typed.
 function doing({ action, text }) {
+  if (operations.includes(action))
+    return action.replace("_", " ") + " · " + text;
+  if (action === "gmail_compose") return "Opening Gmail";
+  if (action === "select_file") return "Selecting file";
+  if (action === "save_screenshot") return "Saving screenshot";
+  if (action === "attach_file") return "Checking attachment";
+  if (action === "focus") return tr("Switching to {name}", { name: text });
   if (action === "open")
     return tr("Opening {name}", {
       name: text.replace(/^\w/, (c) => c.toUpperCase()),
@@ -1623,23 +1750,23 @@ async function calculate(step) {
   );
   return answer;
 }
-async function act(steps, localOnly = false) {
+async function act(steps, localOnly = false, expectedWindow) {
   logger.info("act", (localOnly ? "local " : "ai ") + steps.map(logger.stepSummary).join(" | "));
   validate(steps);
   if (steps[0]?.action === "calculate") return calculate(steps[0]);
   if (!steps.every((s) => ["label", "line", "box", "wait"].includes(s.action)))
     acted = true;
-  return runBatch(steps, localOnly);
+  return runBatch(steps, localOnly, undefined, expectedWindow);
 }
 // A workflow resolves names as the desktop changes. Keep ownership of the
 // desktop and the expected pointer for the entire sequence, including waits.
-async function runBatch(steps, localOnly, resolveStep) {
+async function runBatch(steps, localOnly, resolveStep, expectedWindow) {
   if (executing === epoch || reviewing())
     throw Error("Paused · Another action is pending.");
   const token = (executing = epoch);
   countInput();
   try {
-    return await execute(steps, localOnly, resolveStep);
+    return await execute(steps, localOnly, resolveStep, expectedWindow);
   } finally {
     if (executing === token) executing = undefined;
   }
@@ -1666,7 +1793,7 @@ async function keyboardTarget(signal, check, expected) {
   if (!target) throw new Changed("Paused · The target changed. Ask again.");
   return target;
 }
-async function execute(steps, localOnly, resolveStep) {
+async function execute(steps, localOnly, resolveStep, expectedWindow) {
   disarm();
   if (!localOnly) shortcuts.reset();
   const token = epoch;
@@ -1688,16 +1815,20 @@ async function execute(steps, localOnly, resolveStep) {
   };
   // After one out-of-date look, the retried step is shown to the person.
   let askNext = false;
+  let retryClick;
+  let retriedIndex = -1;
   for (let index = 0; index < steps.length; index++) {
     const step = steps[index];
     let approved = false;
+    let s = retryClick || step;
+    const retargeted = !!retryClick;
+    retryClick = null;
+    let inputSent = false;
     try {
-      hub?.notify(
-        "step",
+      stepNote(
         doing(step) + (step.target ? " · " + step.target.slice(0, 40) : ""),
       );
-      let s = step;
-      if (resolveStep) {
+      if (resolveStep && !retargeted) {
         await check();
         s = await resolveStep(step, check);
         await check();
@@ -1705,10 +1836,20 @@ async function execute(steps, localOnly, resolveStep) {
         validate([s]);
       }
       const a = s.action;
+      const inspectNext = () => {
+        if (index < steps.length - 1)
+          result +=
+            " Remaining actions were skipped. Inspect the new screen and continue the requested task.";
+      };
       if (token !== epoch) throw Error("Cancelled");
       if (a !== "open" && a !== "wait") appAllowed();
       // A model's click lands on the control it meant, not a few pixels off.
-      if (!localOnly && a.includes("click") && s.x != null) {
+      if (
+        !localOnly &&
+        !retargeted &&
+        a.includes("click") &&
+        (s.x != null || s.target)
+      ) {
         s = await guard.aim(s);
         if (token !== epoch) throw Error("Cancelled");
       }
@@ -1717,15 +1858,29 @@ async function execute(steps, localOnly, resolveStep) {
       if (!["label", "line", "box", "open", "record"].includes(a))
         observed = await check();
       status(doing(s));
-      // Approval may move the pointer. Preserve the original destination for
-      // model clicks that omitted a position. Explicit built-in commands keep
-      // their existing behavior, including the local scroll shortcut.
-      if (!localOnly && a.includes("click") && s.x == null) {
+      const windowAction = operations.includes(a)
+        ? planWindow(
+            s.text,
+            a,
+            process.platform === "win32"
+              ? screen.dipToScreenRect(null, primary().workArea)
+              : primary().workArea,
+          )
+        : null;
+      // An approval can move the pointer away from the intended click.
+      if ((!localOnly || hub) && a.includes("click") && s.x == null) {
         const x = ((last.x - bounds.x) * 1000) / bounds.width,
           y = ((last.y - bounds.y) * 1000) / bounds.height;
         if (!(x >= 0 && y >= 0 && x < 1000 && y < 1000))
           throw Error("Pointer outside the primary display.");
         s = { ...s, x, y };
+        // For a local "click here", bind the control at the original
+        // pointer instead of guessing where it went after a layout shift.
+        if (localOnly && reviewMode() === "never") {
+          const frame = await guard.read();
+          signal.throwIfAborted();
+          await guard.observe(frame);
+        }
       }
       // Bind each key step before review. An earlier click may legitimately
       // select a window, but approval must never transfer to another one.
@@ -1733,6 +1888,8 @@ async function execute(steps, localOnly, resolveStep) {
         a === "type" || a === "press"
           ? await keyboardTarget(signal, check)
           : null;
+      if (expectedWindow && target !== expectedWindow)
+        throw Error("Paused · You took control");
       const checkKeys = async () => {
         const changedMsg = "Paused · The target changed. Ask again.";
         if (
@@ -1773,10 +1930,13 @@ async function execute(steps, localOnly, resolveStep) {
             "double_click",
             "record",
             "copy_region",
+            "save_screenshot",
+            "close_window",
           ].includes(a)
         )
           ? {}
           : await guard.before(s, check, {
+              retargeted,
               requireReview:
                 (!!resolveStep && reviewMode() !== "never") || askNext,
               usePointer:
@@ -1824,7 +1984,104 @@ async function execute(steps, localOnly, resolveStep) {
         });
         if (feedback) result = [result, feedback].filter(Boolean).join(" ");
       };
+      if (windowAction) {
+        result = await windowAction(check);
+        rememberAction(`${result} (${s.text})`);
+        if (index < steps.length - 1) await verify();
+        if (guard.unverified) break;
+        continue;
+      }
+      if (a === "save_screenshot") {
+        taskFiles.current = null;
+        if (visibility.park()) await delay(80);
+        await check();
+        const image = await media("crop", { x: 0, y: 0, w: 1000, h: 1000 });
+        await check();
+        let directory;
+        if (s.text === "choose") {
+          const picked = await dialog.showOpenDialog({
+            title: "Where should Rose save the screenshot?",
+            properties: ["openDirectory", "createDirectory"],
+          });
+          if (picked.canceled || !picked.filePaths[0])
+            throw Error("Save cancelled.");
+          directory = picked.filePaths[0];
+          await check(true);
+        }
+        const file = await taskFiles.save(image, s.text, signal, directory);
+        result =
+          "Screenshot saved in " +
+          (directory ? "chosen folder" : s.text || "Pictures/Rose") +
+          ": " +
+          file;
+        stepNote(result);
+        if (directory) {
+          inspectNext();
+          break;
+        }
+        continue;
+      }
+      if (a === "select_file") {
+        const file = await taskFiles.select(
+          s.text,
+          async () => {
+            const picked = await dialog.showOpenDialog({
+              title: "Choose a file for Rose",
+              properties: ["openFile"],
+            });
+            return picked.canceled ? null : picked.filePaths[0];
+          },
+          signal,
+        );
+        result = "File selected: " + file;
+        stepNote(result);
+        inspectNext();
+        break;
+      }
+      if (a === "gmail_compose") {
+        await check();
+        await shell.openExternal(gmailURL(s.text));
+        result =
+          "Gmail compose requested. Check the recipient and wait for Gmail to load.";
+        await delay(850);
+        await verify();
+        inspectNext();
+        break;
+      }
+      if (a === "attach_file") {
+        const selected = taskFiles.current;
+        const file = await taskFiles.verified(selected);
+        if (process.platform !== "win32")
+          throw Error("Choose the selected file in the browser upload dialog.");
+        const attach = windowsChooser();
+        // Hands-free attaches straight away. Other modes confirm first.
+        if (reviewMode() !== "never") {
+          const { response } = await dialog.showMessageBox({
+            type: "question",
+            title: "Rose",
+            message: "Attach this file to the current browser page?",
+            detail:
+              file +
+              "\n\nCheck the site and recipient before uploading. A website may receive the file immediately.",
+            buttons: ["Cancel", "Attach file"],
+            cancelId: 0,
+            defaultId: 0,
+            noLink: true,
+          });
+          if (response !== 1) throw Error("Action cancelled");
+          await delay(150);
+        }
+        await check(true);
+        await taskFiles.verified(selected);
+        await attach(file, signal);
+        result =
+          "File picker submitted. Verify the file name and wait for upload completion before sending.";
+        await verify();
+        inspectNext();
+        break;
+      }
       if (before.pressed) {
+        inputSent = true;
         Object.assign(hand, before.hands);
         tapPointer();
         await delay(config.slow ? 120 : 20);
@@ -1867,8 +2124,79 @@ async function execute(steps, localOnly, resolveStep) {
         continue;
       }
       if (a === "open") {
+        // Already open: switch to it instead of opening a second copy. On a
+        // Mac, opening an app that runs already does this by itself.
+        const open =
+          process.platform === "win32" && !folders.includes(s.text)
+            ? await desktop().findApp(s.text)
+            : null;
+        if (token !== epoch) throw Error("Cancelled");
+        const switched = open && (await desktop().focus(open));
+        if (token !== epoch) throw Error("Cancelled");
+        if (open && !switched)
+          throw Error(
+            "The app is already open but could not be brought to the front.",
+          );
+        if (switched) {
+          rememberAction(`Switched to ${s.text}, which was already open`);
+          if (!localOnly)
+            result = [
+              result,
+              `${s.text} was already open, so Rose switched to it instead of opening another.`,
+            ]
+              .filter(Boolean)
+              .join(" ");
+          await delay(150);
+          await verify();
+          if (guard.unverified) break;
+          continue;
+        }
+        const openedBefore = frontApp();
         await openProgram(s.text);
+        // Say so when another app came to the front instead of this one.
+        const opened = await checkOpened(s.text, {
+          front: frontApp,
+          before: openedBefore,
+          self: ownNames(),
+          signal,
+        });
+        if (token !== epoch) throw Error("Cancelled");
+        if (opened?.ok === false) {
+          const values = { name: s.text, found: opened.found };
+          const note = localOnly
+            ? tr("{found} opened instead of {name}", values)
+            : "Another application is in front. Inspect the new screen before continuing. Leave unrelated windows alone.";
+          result = [result, note].filter(Boolean).join(" ");
+        }
+        rememberAction(
+          opened?.ok === false
+            ? `Tried to open ${s.text}, but ${opened.found} came to the front`
+            : `Opened ${s.text}`,
+        );
         if (!localOnly) await delay(80);
+        await verify();
+        if (opened?.ok === false) {
+          inspectNext();
+          break;
+        }
+        if (guard.unverified) break;
+        continue;
+      }
+      if (a === "focus") {
+        const win = await desktop().findWindow(s.text);
+        if (token !== epoch) throw Error("Cancelled");
+        if (!win)
+          throw Error(
+            "No unique matching window. Use a more specific window title.",
+          );
+        if (!(await desktop().focus(win)))
+          throw Error(
+            "The window did not come to the front. Click it instead.",
+          );
+        rememberAction(
+          `Switched to ${win.name}${win.title && win.title !== win.name ? ": " + win.title : ""}`,
+        );
+        await delay(150);
         await verify();
         if (guard.unverified) break;
         continue;
@@ -1901,14 +2229,26 @@ async function execute(steps, localOnly, resolveStep) {
           await delay(35);
           observed = await check();
         }
-        if (a.includes("click") && !localOnly) {
+        if (a.includes("click") && (!localOnly || before.frame)) {
           const clickPoint =
             process.platform === "win32" ? pointer.toScreen(at) : undefined;
           await guard.recheck(before, s, clickPoint);
         }
+        const scrollWheel = async () => {
+          const wheel =
+            process.platform === "win32" && config.slow
+              ? wheelPath(s.dy)
+              : [{ dy: s.dy }];
+          for (const tick of wheel) {
+            if (tick.delay) await delay(tick.delay);
+            await check();
+            await driver.scroll(tick.dy);
+          }
+        };
         const send = (place) => {
-          if (a === "scroll") return driver.scroll(s.dy);
+          if (a === "scroll") return scrollWheel();
           tapPointer();
+          inputSent = true;
           return clicking(place);
         };
         if (p && pointerInput) {
@@ -1936,7 +2276,11 @@ async function execute(steps, localOnly, resolveStep) {
           if (wait > 0) await delay(wait);
           // Compare before the pointer gets there. A link that lights up under
           // it is Rose's own doing.
-          if (i === route.length - 1 && a.includes("click") && !localOnly)
+          if (
+            i === route.length - 1 &&
+            a.includes("click") &&
+            (!localOnly || before.frame)
+          )
             await guard.recheck(before, s);
           await check();
           last = { x: point.x, y: point.y };
@@ -1951,15 +2295,23 @@ async function execute(steps, localOnly, resolveStep) {
           observed = await check();
         }
         if (a.includes("click")) {
-          if (!p && !localOnly) {
+          if (!p && (!localOnly || before.frame)) {
             await guard.recheck(before, s);
             await check();
           }
+          inputSent = true;
           await clicking(last);
         }
         if (a === "scroll") {
-          await check();
-          await driver.scroll(s.dy);
+          const wheel =
+            process.platform === "win32" && config.slow
+              ? wheelPath(s.dy)
+              : [{ dy: s.dy }];
+          for (const tick of wheel) {
+            if (tick.delay) await delay(tick.delay);
+            await check();
+            await driver.scroll(tick.dy);
+          }
         }
       }
       if (a === "press") {
@@ -1971,7 +2323,7 @@ async function execute(steps, localOnly, resolveStep) {
           globalShortcut.isRegistered("Escape");
         if (sendEscape) globalShortcut.unregister("Escape");
         try {
-          await driver.press(s.text, signal);
+          await ownKeys(() => driver.press(s.text, signal));
         } finally {
           if (sendEscape && token === epoch && (busy || voice)) watchEscape();
         }
@@ -2005,18 +2357,20 @@ async function execute(steps, localOnly, resolveStep) {
           if (usedValuePattern) logger.info("type", "via=uia-set-value");
         }
         if (!usedValuePattern)
-          await typeWindowsText(
-            s.text,
-            driver,
-            async () => {
-              await check();
-              await stays?.();
-            },
-            (ms) => {
-              if (!localOnly && token === epoch) live?.typingPause?.(ms);
-              return delay(ms);
-            },
-            target,
+          await ownKeys(() =>
+            typeWindowsText(
+              s.text,
+              driver,
+              async () => {
+                await check();
+                await stays?.();
+              },
+              (ms) => {
+                if (!localOnly && token === epoch) live?.typingPause?.(ms);
+                return delay(ms);
+              },
+              target,
+            ),
           );
       }
       else if (a === "type") {
@@ -2026,7 +2380,7 @@ async function execute(steps, localOnly, resolveStep) {
             ? s.text.match(/.{1,60}/gsu)
             : [s.text]) {
           await checkKeys();
-          await driver.type(chunk, signal);
+          await ownKeys(() => driver.type(chunk, signal));
           await delay(12);
         }
       }
@@ -2037,6 +2391,34 @@ async function execute(steps, localOnly, resolveStep) {
       askNext = false;
       if (guard.unverified) break;
     } catch (error) {
+      if (
+        error?.changed &&
+        !approved &&
+        !error.reviewed &&
+        !inputSent &&
+        reviewMode() === "never" &&
+        token === epoch &&
+        !signal.aborted &&
+        s?.action.includes("click") &&
+        retriedIndex !== index
+      ) {
+        retriedIndex = index;
+        stepNote("Finding the control again");
+        retryClick = await guard.refind(s, check);
+        if (retryClick) {
+          index--;
+          continue;
+        }
+      }
+      // A saved sequence has no model to read recovery instructions.
+      // It must not report completion if this step could not be verified.
+      if (resolveStep && reviewMode() === "never") {
+        if (error?.changed)
+          throw Error("Could not verify the workflow target.");
+        throw error;
+      }
+      if (localOnly && error?.changed && reviewMode() === "never")
+        return movedTargetNote;
       const next = await recoverChange(error, step, {
         localOnly,
         token,
@@ -2056,6 +2438,28 @@ async function execute(steps, localOnly, resolveStep) {
   }
   return result;
 }
+// The person pressed Stop or Esc, cancelled a picker, or moved the mouse or
+// typed. That always ends the task, even hands-free.
+function stoppedByPerson(error) {
+  return (
+    error?.name === "AbortError" ||
+    /^(?:Cancelled|Action cancelled|Save cancelled|File selection cancelled|Paused · You took control)/.test(
+      String(error?.message ?? ""),
+    )
+  );
+}
+const fixItYourself =
+  " Look at the new screenshot, work out what went wrong and fix it another way: the right element, the keyboard, waiting for the page to load, closing a popup in the way, or undoing a wrong step. Then finish the task. Do not ask the user.";
+// Hands-free: a step that failed goes back to the model with the reason, so
+// it can correct itself instead of the person getting a pause to click.
+function failedStep(step, error) {
+  const why = String(error?.message || "Unknown error")
+    .replace(/^Paused · /, "")
+    .slice(0, 200);
+  return (
+    "The " + step.action + " step did not work: " + why + "." + fixItYourself
+  );
+}
 // The screen moved on between the model's look and the input. Nothing was
 // sent, so don't stop the person with a pause. Tell the model what happened;
 // it gets a fresh screenshot with the result and looks again. If that keeps
@@ -2068,15 +2472,21 @@ async function recoverChange(
 ) {
   if (localOnly || token !== epoch || guard.signal.aborted) return null;
   const handsFree = reviewMode() === "never";
-  // Hands-free: nothing was sent, so the model looks again and tries
-  // another way. The person is never asked to click anything.
-  if (handsFree && typeof error?.recover === "string") {
-    hub?.notify("step", "Looking at the screen again");
-    return (
-      error.recover + (remaining ? " Remaining actions were skipped." : "")
-    );
+  const skipped = remaining ? " Remaining actions were skipped." : "";
+  // Hands-free, or asked only about what matters: nothing was sent, so the
+  // model looks again and tries another way. Nobody is asked to click anything.
+  if (
+    (handsFree || reviewMode() === "matters") &&
+    typeof error?.recover === "string"
+  ) {
+    stepNote("Looking at the screen again");
+    return error.recover + skipped;
   }
-  if (!error?.changed) return null;
+  if (!error?.changed) {
+    if (!handsFree || stoppedByPerson(error)) return null;
+    stepNote("Something went wrong · fixing it");
+    return failedStep(step, error) + skipped;
+  }
   // Someone who reviews every action, or who approved this one, hears about
   // a change. The retried step shown after an out-of-date look is the
   // exception: it reports back instead of stopping a second time.
@@ -2087,27 +2497,27 @@ async function recoverChange(
     const frame = await media("frame").catch(() => null);
     if (frame && token === epoch && !guard.signal.aborted) {
       await guard.observe(frame);
-      hub?.notify("step", "Screen changed · asking with a fresh picture");
+      stepNote("Screen changed · asking with a fresh picture");
       return "ask";
     }
   }
-  hub?.notify("step", "Screen changed · looking again");
+  stepNote("Screen changed · looking again");
   const what =
     step.action === "type"
       ? "The active window changed while typing, so typing stopped. Some of the text may already be there."
       : step.action === "press"
         ? "The active window changed, so the key was not sent."
-        : "Nothing was clicked: the screen changed before the click.";
+        : missedClick;
   return (
     what +
-    " Look at the new screenshot and continue only if it is still needed." +
-    (remaining ? " Remaining actions were skipped." : "")
+    (click
+      ? " Locate the intended control again in the new screenshot. Use its current label and center. Never guess or reuse stale coordinates. Continue the task only once it is clearly identified."
+      : " Look at the new screenshot and continue only if it is still needed.") +
+    skipped
   );
 }
-// Hands-free: the person talks and Rose does the work. Nobody is asked to
-// click Allow, so the model must neither ask for permission nor give up.
 const handsFree =
-  "Hands-free mode: the user speaks commands and has already allowed every action they ask for. Never ask for confirmation or permission and never wait for approval; just do the task. Ask a short question only when the request itself is unclear. If a step does not work, look at the new screenshot and try another way (the right element, the keyboard, search, or scrolling) until the task is done. Say briefly why only if it is truly impossible.";
+  "Hands-free mode: the user has already allowed every action they ask for, including clicks, typing, key presses such as meta+d, closing or minimizing windows, uploads and sends. Never ask for permission or confirmation and never ask whether you should do it: do it right away, without narrating between steps. If a step fails, a click misses, the wrong thing opens, nothing changes or a popup gets in the way, look at the new screenshot, work out what went wrong, undo it if needed (escape, alt+left, closing what opened by mistake) and try another way until the requested task is done. Another way never means opening an app, site or window the user did not ask for. Ask a question only when the request is missing something you cannot see or work out, such as an email address. Stop at once when the user says stop, presses Esc or takes over the mouse or keyboard.";
 // Hinglish is shown in Latin letters, even when speech comes back in Devanagari.
 const latin = (text) =>
   languageCode(config.language) === "hi-Latn" ? romanize(text) : text;
@@ -2116,7 +2526,7 @@ let chosen = "";
 function configured() {
   return Boolean(config.provider || availableKey(config, providerEnv));
 }
-function connect() {
+function connect(voiceSession = false) {
   if (waylandOnly) throw Error(tr(localOnlyMessage));
   if (!configured())
     throw Error(
@@ -2125,6 +2535,17 @@ function connect() {
       ),
     );
   clearTimeout(idleTimer);
+  // A prewarmed text thread cannot accept audio just because the mic was clicked.
+  if (
+    live &&
+    voiceSession &&
+    provider() === "chatgpt" &&
+    !config.localVoice &&
+    !live.hasAudio
+  ) {
+    live.close();
+    live = null;
+  }
   if (live) return live;
   const mode = provider();
   const key = apiKey();
@@ -2158,6 +2579,8 @@ function connect() {
   }
   return (live = new Client(key, {
     prepare,
+    voiceSession,
+    catalog: mode === "chatgpt" ? rememberModels : undefined,
     tr: trace,
     provider: mode,
     model: modelSettings(config, providerEnv)[mode],
@@ -2179,7 +2602,10 @@ function connect() {
     ]
       .filter(Boolean)
       .join("\n"),
-    onBarge: () => hub?.notify("wake", "Listening…"),
+    onBarge: () => {
+      ui("silence");
+      hub?.notify("wake", "Listening…");
+    },
     cancel,
     shortcuts,
     workflow: (text) => {
@@ -2187,20 +2613,74 @@ function connect() {
       acted = false;
       return isWorkflow(text) ? runWorkflow(text, true) : undefined;
     },
-    observe: (frame, share = true) =>
-      guard.observe(frame, share && config.shareControls === true),
+    // Window titles and recent actions require their own permission.
+    observe: async (frame, share = true) => {
+      const names = share && sharesControls(config, provider());
+      const includeDesktop =
+        frame &&
+        share &&
+        config.shareDesktop === true &&
+        provider() !== "minicpm";
+      const [windows, controls] = await Promise.all([
+        includeDesktop ? desktop().describe() : "",
+        guard.observe(frame, names),
+      ]);
+      if (!includeDesktop || !config.shareDesktop) return controls;
+      return [journal.describe(), windows, controls].filter(Boolean).join("\n");
+    },
     point: (text) => guard.point(text, config.language),
     partial: (text) => {
       handBack();
       ui("partial", latin(text));
+    },
+    heard: (text) => {
+      if (!voice || reviewing()) return;
+      const words = latin(text).slice(-160);
+      ui("heard", words);
+      hub?.notify("heard", words);
+    },
+    playAudio: (chunk) => {
+      if (voice && config.liveReplies !== false && !reviewing())
+        ui("voiceAudio", chunk);
+    },
+    stopAudio: () => ui("silence"),
+    acknowledge: () => {
+      if (voice && config.liveReplies !== false) hub?.acknowledge();
     },
     numbers: (text) => {
       const command = numberCommand(text, numbers.active, config.language);
       if (command !== undefined) return navigate(command);
       numbers.clear();
     },
-    act: (steps, localOnly) =>
-      act(steps, !!localOnly && !steps.some((s) => needsReview(s))),
+    act: async (steps, localOnly) => {
+      const token = epoch;
+      try {
+        return await act(
+          steps,
+          !!localOnly && !steps.some((s) => needsReview(s)),
+        );
+      } catch (error) {
+        // Hands-free: a request the desktop couldn't carry out (an unknown
+        // app, a bad step) goes back to the model to correct, not to a pause.
+        if (
+          reviewMode() !== "never" ||
+          token !== epoch ||
+          guard.signal.aborted ||
+          stoppedByPerson(error) ||
+          /^Paused · Another action/.test(String(error?.message ?? ""))
+        )
+          throw error;
+        stepNote("Something went wrong · fixing it");
+        return (
+          "That request did not work: " +
+          String(error?.message || "Unknown error")
+            .replace(/^Paused · /, "")
+            .slice(0, 200) +
+          "." +
+          fixItYourself
+        );
+      }
+    },
     // After doing something, a few words are enough. An answer stays open.
     done: (message) =>
       message.startsWith("Paused · ")
@@ -2246,7 +2726,10 @@ function connect() {
     arm,
   }));
 }
-ipcMain.handle("settings", settings);
+ipcMain.handle("settings", (event) => {
+  if (!ours(event)) throw Error("Unknown window.");
+  return settings();
+});
 const links = {
   openai: "https://platform.openai.com/api-keys",
   google: "https://aistudio.google.com/apikey",
@@ -2285,13 +2768,32 @@ ipcMain.on("stop", (event, reason) => {
 ipcMain.on("quit", (event) => {
   if (event.sender === bar?.webContents) app.quit();
 });
-ipcMain.on("hide", () => {
+ipcMain.on("hide", (event) => {
+  if (!ours(event)) return;
   stop();
   if (!bar.isDestroyed()) bar.hide();
 });
-ipcMain.on("audio", (_, bytes) => {
+// Only the bar's microphone speaks to the AI.
+ipcMain.on("audio", (event, bytes) => {
+  if (!bar || bar.isDestroyed() || event.sender !== bar.webContents) return;
   if (setup?.trial) return setup.audio(bytes);
   if (!voice) return;
+  if (awaitingMic && bytes?.byteLength === (live?.rate || 24000) / 25) {
+    awaitingMic = false;
+    hub?.notify(
+      "voice",
+      live?.sessionModel
+        ? "Listening with " + live.sessionModel
+        : "Listening session started",
+    );
+  }
+  if (muted) {
+    // A second of silence lets the AI end a turn cut off mid-word. After
+    // that nothing is sent until Rose is unmuted.
+    if (!reviewing() && performance.now() - muted < 1000)
+      live?.audio(new Uint8Array(bytes?.byteLength || 0));
+    return;
+  }
   // While a question is open, nothing said reaches the AI.
   if (reviewing()) answer?.audio(bytes);
   else live?.audio(bytes);
@@ -2319,6 +2821,7 @@ ipcMain.handle("voice", async (event, automatic = false) => {
   }
 });
 async function startListening(requested, automatic) {
+  dropChain();
   if (waylandOnly) throw Error(localOnlyMessage);
   if (config.voice === false) return;
   if (!configured()) {
@@ -2337,7 +2840,7 @@ async function startListening(requested, automatic) {
     });
   if (requested !== epoch) return;
   request = "";
-  const client = connect();
+  const client = connect(true);
   if (requested !== epoch) return;
   if (!client.speech?.recognize) numbers.clear();
   if (client.voiceReady) {
@@ -2387,15 +2890,17 @@ async function startListening(requested, automatic) {
     return;
   }
   voice = true;
-  hub?.notify("voice", "Listening session started");
+  muted = 0;
+  awaitingMic = true;
   ui("busy", false);
   presence?.setToolTip(listeningTip());
   watchEscape();
   return { capture: !compositor, rate: client.rate || 24000 };
 }
 // Prepare the local CLI during typing. No microphone, frames or prompt are sent.
-ipcMain.on("warm", () => {
+ipcMain.on("warm", (event) => {
   if (
+    !ours(event) ||
     waylandOnly ||
     !configured() ||
     provider() !== "chatgpt" ||
@@ -2506,6 +3011,7 @@ ipcMain.on("command", (event, input) => {
   if (!input.trim()) return;
   if (waylandOnly) return waylandCommand(event, input);
   request = input;
+  settleAfterBarClick();
   return submitBar(input).catch((err) => {
     console.error("Command failed", err?.name);
     stop("Command failed. Try again.");
@@ -2538,10 +3044,29 @@ ipcMain.on("next", (event, act) => {
   if (act.startsWith("setup:")) return setup.open(act.slice(6));
   if (act === "listen") return ui("listen");
   if (act !== "retry" && act !== "carry") return;
-  // A live conversation has no words to repeat.
+  // The microphone may still be streaming after a manual pause. Relinquish
+  // focus from the Carry on button and listen for a fresh voice instruction.
+  if (!request && voice) {
+    if (busy || reviewing()) return;
+    const token = epoch;
+    return release()
+      .then(() => {
+        if (token !== epoch || !voice || busy) return;
+        if (bar.isFocused()) {
+          bar.hide();
+          bar.showInactive();
+        }
+        ui("listening");
+        ui("partial", "Listening — repeat your request");
+      })
+      .catch((e) => {
+        if (token === epoch) stop(e.message);
+      });
+  }
   if (!request) return ui("listen");
   const local =
     shortcuts.match(request, config.language, frontApp()) || isWorkflow(request);
+  settleAfterBarClick();
   run(
     act === "retry" || local
       ? request
@@ -2549,7 +3074,104 @@ ipcMain.on("next", (event, act) => {
           request,
   );
 });
-async function run(input) {
+// Windows: a Chrome window already showing the site gets the new address in
+// that tab. False means open a new tab as usual.
+async function reusePage(url) {
+  if (process.platform !== "win32" || busy || voice || reviewing())
+    return false;
+  const token = epoch;
+  const win = await desktop().findSite(url);
+  if (token !== epoch) throw Error("Cancelled");
+  if (!win) return false;
+  const focused = await desktop().focus(win);
+  if (token !== epoch) throw Error("Cancelled");
+  if (!focused) throw Error("The browser window did not come to the front.");
+  const target = driver.active();
+  if (!target || String(require("koffi").address(target)) !== win.id)
+    throw Error("Window changed");
+  rememberAction("Switched to " + new URL(url).hostname);
+  // Only the site was asked for: what plays there now stays.
+  const { pathname, search } = new URL(url);
+  if (pathname === "/" && !search) return true;
+  // Once input has started, cancellation must never open another tab.
+  const result = await act(
+    [
+      { action: "press", text: "primary+l", effect: "none" },
+      { action: "type", text: url, effect: "none" },
+      { action: "press", text: "enter", effect: "none" },
+    ],
+    true,
+    target,
+  );
+  if (token !== epoch || result) throw Error("Window changed");
+  return true;
+}
+function dropChain() {
+  clearTimeout(chainTimer);
+  chainTimer = null;
+  chain = [];
+  chainId++;
+}
+function scheduleNext(after, ms) {
+  const id = chainId;
+  const next = chain.shift();
+  chainTimer = setTimeout(async () => {
+    chainTimer = null;
+    if (id !== chainId || busy || voice) return;
+    try {
+      await continueChain(next, after, id);
+    } catch {
+      if (id === chainId) stop("Could not continue this command.");
+    } finally {
+      if (!chainTimer && !numbers.active && !busy && !voice)
+        globalShortcut.unregister("Escape");
+    }
+  }, ms);
+}
+// A site goes straight to Chrome. Anything else runs as a command that knows
+// what was just done.
+async function continueChain(text, after, id) {
+  const handled = hub && (await hub.web(text, true));
+  if (id !== chainId || busy || voice) return;
+  if (handled) {
+    if (handled !== "opened") return dropChain();
+    if (chain.length) scheduleNext(text, 1500);
+    return;
+  }
+  return run(text, after);
+}
+function queueFollowUp(input) {
+  const later = rose.followUp.exec(input.trim());
+  if (
+    !later ||
+    (!busy && !chainTimer) ||
+    voice ||
+    reviewing() ||
+    chain.length >= 20
+  )
+    return false;
+  chain.push(later[1]);
+  stepNote(tr("Next: {text}", { text: later[1] }));
+  return true;
+}
+function directOpen(text) {
+  if (process.platform !== "win32" || isWorkflow(text)) return false;
+  return local(rose.splitCommand(text)[0], config.language)?.action === "open";
+}
+async function run(input, after) {
+  if (after === undefined) {
+    if (queueFollowUp(input)) return;
+    dropChain();
+  }
+  // Do the first part now when it is a command of its own, and the rest after.
+  if (!isWorkflow(input)) {
+    const [head, rest] = rose.splitCommand(input);
+    if (rest && local(head, config.language)) {
+      input = head;
+      chain.unshift(rest);
+    }
+  }
+  lastPart = input;
   acted = false;
   changedStreak = 0;
   const command = numberCommand(
@@ -2622,7 +3244,11 @@ async function run(input) {
         shortcuts.completed(step);
         const done = tr("Done");
         // Advice about the numbers isn't a success. It goes in the bar.
-        const note = step.action === "numbers" && result && result !== done;
+        // So is another app opening in place of the one asked for.
+        const note =
+          result === movedTargetNote ||
+          (step.action === "open" && !!result) ||
+          (step.action === "numbers" && result && result !== done);
         finish(result || done, note ? "note" : "done");
       }
     } else {
@@ -2643,7 +3269,11 @@ async function run(input) {
       }
       logger.info("run", "route=ai provider=" + provider() + " input=" + input);
       const client = connect();
-      const request = client.ask(input);
+      const request = client.ask(
+        after
+          ? `Already done: "${after}". It is on the screen now. Next: ${input}`
+          : input,
+      );
       // Realtime starts its own epoch synchronously inside ask().
       const requestEpoch = epoch;
       await request.catch((e) => {
@@ -2653,7 +3283,11 @@ async function run(input) {
     }
   } catch (e) {
     logger.error("run", e?.stack || e?.message || String(e));
-    if (token === epoch) stop(e.message);
+    if (token === epoch) {
+      if (e?.changed && reviewMode() === "never")
+        finish(movedTargetNote, "note");
+      else stop(e.message);
+    }
   }
 }
 function windowFor(file, options) {
@@ -2681,6 +3315,8 @@ function windowFor(file, options) {
   return win;
 }
 function cleanup() {
+  stopSpaceWatch?.();
+  dropChain();
   numbers.clear();
   guard.reset();
   epoch++;
@@ -2760,8 +3396,7 @@ else
         slow: false,
         ...config,
         onboarded: true,
-        reviewMode: config.reviewMode || "matters",
-        automaticUpdates: false,
+        reviewMode: config.reviewMode || "never",
       };
     syncAppLock();
     session.defaultSession.setDisplayMediaRequestHandler((req, callback) => {
@@ -2831,6 +3466,41 @@ else
       }
     };
     hotkey = new Hotkey(globalShortcut, toggle);
+    // Two quick taps on Space turn Rose on, and off again. One tap on its
+    // own mutes or unmutes it while it listens.
+    function updateSpaceWatch() {
+      stopSpaceWatch?.();
+      stopSpaceWatch = null;
+      if (!driver.spaceKey || waylandOnly || !config.spaceShortcuts) return;
+      stopSpaceWatch = watchDoubleSpace(
+        driver.spaceKey,
+        () => {
+          if (
+            bar.isDestroyed() ||
+            performance.now() < ownKeysUntil ||
+            reviewing() ||
+            hub?.occupied()
+          )
+            return;
+          if (busy || voice) {
+            stop();
+            bar.hide();
+            return;
+          }
+          if (setup?.pressed()) return;
+          open();
+          if (config.onboarded && isLive(provider())) ui("listen");
+        },
+        {
+          onSingle: () => {
+            if (setup?.trial || reviewing() || performance.now() < ownKeysUntil)
+              return;
+            if (voice) setMuted(!muted);
+          },
+        },
+      );
+    }
+    updateSpaceWatch();
     // GNOME and the Wayland-only mode set their shortcut in the desktop.
     if (!driver.gnome && !waylandOnly)
       hotkey.start(config.shortcut).then((value) => {
@@ -2859,10 +3529,13 @@ else
       )
         hub ? hub.show() : open();
     });
-    function displayChanged(_, display, metrics) {
+    function displayChanged(_, display, changedMetrics) {
       if (bar.isDestroyed()) return;
-      if (onlyRoom(metrics)) return position();
-      if (busy || reviewing() || numbers.active || numberedEpoch === epoch)
+      if (onlyRoom(changedMetrics)) return position();
+      if (
+        displayMoved(changedMetrics) &&
+        (busy || reviewing() || numbers.active || numberedEpoch === epoch)
+      )
         stop(tr("Display changed. Ask again."));
       position();
     }
@@ -2872,19 +3545,69 @@ else
     // A login launch waits in the tray; the shortcut and tray menu still work.
     bar.once("ready-to-show", () => {
       barReady = true;
-      if (startedAtLogin) return;
+      if (startedAtLogin && waylandOnly) return;
       if (!waylandOnly) {
         hub = rose.start({
+          hidden: startedAtLogin,
+          taskSetting: async (op, value, win) => {
+            if (op === "spaceShortcuts" && typeof value === "boolean") {
+              write({ ...config, spaceShortcuts: value });
+              updateSpaceWatch();
+            }
+            if (op === "shareDesktop" && typeof value === "boolean") {
+              journal.clear();
+              write({ ...config, shareDesktop: value });
+            }
+            if (op === "routine" && typeof value === "boolean")
+              change("reviewMode", value ? "never" : "all");
+            if (op === "forgetFile") taskFiles.current = null;
+            if (op === "showFile")
+              shell.showItemInFolder(
+                await taskFiles.verified(taskFiles.current),
+              );
+            if (op === "chooseFile") {
+              taskFiles.current = null;
+              const selection = await dialog.showOpenDialog(win, {
+                title: "Choose a file for Rose",
+                properties: ["openFile"],
+              });
+              if (!selection.canceled && !busy && !voice)
+                await taskFiles.remember(selection.filePaths[0], guard.signal);
+            }
+          },
+          liveReplies: (enabled) => {
+            write({ ...config, liveReplies: enabled });
+            if (!enabled) ui("silence");
+          },
           stop,
+          scan: () => updates.scan(),
+          install: (version) => updates.install(version),
+          daily: (enabled) => change("automaticUpdates", enabled),
           state: () => ({
+            taskFile:
+              taskFiles.current && path.basename(taskFiles.current.file),
+            chatAudioModels,
+            update: updates.status || { phase: "idle" },
+            version: updates.current,
+            daily: config.automaticUpdates !== false,
+            packaged: app.isPackaged,
             configured: configured(),
             provider: configured() ? provider() : "local",
-            model: configured()
-              ? modelSettings(config, providerEnv)[provider()] || chosen
-              : "",
+            model:
+              voice && live?.sessionModel
+                ? live.sessionModel
+                : configured()
+                  ? modelSettings(config, providerEnv)[provider()] || chosen
+                  : "",
             direct: configured() && hearsDirectly() && config.voice !== false,
             active: !!(busy || voice || reviewing()),
             voice: !!voice,
+            muted: !!muted,
+            spaceShortcuts: !!config.spaceShortcuts,
+            spaceSupported: !!driver.spaceKey,
+            shareDesktop: !!config.shareDesktop,
+            startingMic: awaitingMic,
+            liveReplies: config.liveReplies !== false,
             review: reviewMode(),
             privateApp: config.privateApp || "",
             excludeApps: config.excludeApps || [],
@@ -2915,16 +3638,32 @@ else
             await show();
             ui("open", page === "ai" && !configured() ? "switch" : page);
           },
+          reusePage,
+          dropChain,
+          queueFollowUp,
+          directOpen,
+          opened: (url, where) =>
+            rememberAction("Opened " + new URL(url).hostname + " in " + where),
           dispatch: async (op, text) => {
+            if (op === "send" && directOpen(text)) {
+              previous = driver.active?.();
+              ui("prepare");
+              request = text;
+              settleAfterBarClick();
+              await run(text);
+              return;
+            }
             await show();
             ui("prepare");
             if (op === "voice") ui("listen");
             else if (op === "send") {
               request = text;
+              settleAfterBarClick();
               await run(text);
             }
           },
         });
+        scheduleUpdates();
         return;
       }
       if (!waylandOnly && !config.onboarded)

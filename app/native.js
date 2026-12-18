@@ -1,6 +1,7 @@
 // Bind once. No shell or helper process on the input path.
 const ffi = require("koffi");
 const {
+  filterIdleKeyState,
   windowsKeys,
   windowsTyping,
   windowsClick,
@@ -10,6 +11,7 @@ const {
   waitForEnterRelease,
 } = require("./input-guard");
 const { normalizeShortcut } = require("./commands");
+const { windowsSpaceKey } = require("./double-space");
 const mac = process.platform === "darwin";
 const keys = {
   enter: [36, 13],
@@ -84,12 +86,22 @@ function quartz() {
   const counter = lib.func(
     "uint32_t CGEventSourceCounterForEventType(int, uint32_t)",
   );
+  // State 1 is the keyboard itself, so keys Rose sends never count here.
+  const keyState = lib.func("bool CGEventSourceKeyState(int, uint16_t)");
+  const flagsState = lib.func("uint64_t CGEventSourceFlagsState(int)");
+  // Shift, Control, Option, Command and fn. Caps Lock doesn't stop a tap.
+  const modifierMask = 0x9e0000;
   const emit = (e, place = 0) => {
     post(place, e);
     release(e);
   };
   return {
     typing: () => idle(1, 10) < 0.032,
+    spaceKey: () => ({
+      pressed: keyState(1, keys.space[0]),
+      count: counter(1, 10),
+      modifiers: (Number(flagsState(1)) & modifierMask) !== 0,
+    }),
     pressing: () => [0, 1, 2].some((button) => held(1, button)),
     // How often a mouse button has gone down. Only the difference means something.
     clicks: () => [1, 3, 25].reduce((sum, type) => sum + counter(1, type), 0),
@@ -137,7 +149,16 @@ function windows() {
   const active = lib.func("void *GetForegroundWindow()");
   const focus = lib.func("int SetForegroundWindow(void *)");
   const classOf = lib.func("int GetClassNameW(void *, void *, int)");
-  const held = countPresses(lib.func("int16_t GetAsyncKeyState(int)"));
+  const lastInput = lib.func("int GetLastInputInfo(void *)");
+  const tick = ffi.load("kernel32.dll").func("uint32_t GetTickCount()");
+  const info = Buffer.alloc(8);
+  info.writeUInt32LE(info.length);
+  const held = countPresses(
+    filterIdleKeyState(
+      lib.func("int16_t GetAsyncKeyState(int)"),
+      () => (lastInput(info) ? (tick() - info.readUInt32LE(4)) >>> 0 : 0),
+    ),
+  );
   const strokes = countStrokes(held);
   const metric = lib.func("int GetSystemMetrics(int)");
   const clip = lib.func("int ClipCursor(const void *)");
@@ -174,6 +195,7 @@ function windows() {
       );
     },
     typing: () => windowsTyping(held),
+    spaceKey: windowsSpaceKey(held),
     pressing: () => [1, 2, 4].some((button) => held(button) < 0),
     clicks: () => held.clicks(),
     strokes,

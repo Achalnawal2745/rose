@@ -1,7 +1,16 @@
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
-const { search, translateCommand } = require("../app/rose-commands");
+const { search, translateCommand, splitCommand, followUp } = require("../app/rose-commands");
 const { local } = require("../app/commands");
+test("Google Chrome commands avoid web search", () => {
+  for (const command of ["Google Chrome band kar de", "Google Chrome kholo"])
+    assert.equal(search(command, "google"), undefined);
+  assert.equal(translateCommand("Google Chrome kholo"), "open chrome");
+  assert.equal(
+    search("Google par chrome downloads"),
+    "https://www.google.com/search?q=chrome%20downloads",
+  );
+});
 test("YouTube launch, follow-up search and Calculator", () => {
   for (const phrase of ["open YouTube", "YouTube kholo", "YouTube khol do"])
     assert.equal(search(phrase), "https://www.youtube.com/");
@@ -59,4 +68,82 @@ test("encoded queries stay on allowlisted hosts", () => {
     "https://www.youtube.com/results?search_query=AI%20tutorials",
   );
   assert.equal(search("https://example.org/"), undefined);
+});
+
+test("opening the site is not part of the search", () => {
+  for (const phrase of [
+    "YouTube kholo aur lofi music search karo",
+    "youtube khol ke lofi music search karo",
+    "YouTube open karo and lofi music",
+    "YouTube खोलो और lofi music",
+  ])
+    assert.equal(
+      search(phrase),
+      "https://www.youtube.com/results?search_query=lofi%20music",
+      phrase,
+    );
+  assert.equal(
+    search("Google kholo aur weather search karo"),
+    "https://www.google.com/search?q=weather",
+  );
+});
+
+test("a channel opens a search for channels, and usme is not searched", () => {
+  const channels = (name) =>
+    "https://www.youtube.com/results?search_query=" +
+    name +
+    "&sp=EgIQAg%253D%253D";
+  for (const phrase of [
+    "YouTube open kar do aur usme yashudeveloper channel kholo",
+    "YouTube kholo aur yashudeveloper ka channel dikhao",
+    "YouTube par yashudeveloper channel",
+  ])
+    assert.equal(search(phrase), channels("yashudeveloper"), phrase);
+  const u = new URL(search("YouTube kholo aur usme a&b=1 channel kholo"));
+  assert.equal(u.host, "www.youtube.com");
+  assert.equal(u.searchParams.get("search_query"), "a&b=1");
+  // Not a channel on Google, and verbs are not searched.
+  assert.equal(
+    search("Google par yashudeveloper channel"),
+    "https://www.google.com/search?q=yashudeveloper%20channel",
+  );
+  for (const phrase of [
+    "YouTube kholo aur usme lofi music chalao",
+    "youtube pe lofi music play karo",
+  ])
+    assert.equal(
+      search(phrase),
+      "https://www.youtube.com/results?search_query=lofi%20music",
+      phrase,
+    );
+});
+
+test("a chained command splits once, after a command of its own", () => {
+  assert.deepEqual(splitCommand("Notepad kholo aur usme hello likho"), [
+    "Notepad kholo",
+    "usme hello likho",
+  ]);
+  assert.deepEqual(splitCommand("Hey Rose, Chrome kholo phir YouTube kholo"), [
+    "Chrome kholo",
+    "YouTube kholo",
+  ]);
+  assert.deepEqual(splitCommand("calculator kholo, then type 5"), [
+    "calculator kholo",
+    "type 5",
+  ]);
+  // Text to type is never split, and a joining word alone is not a command.
+  assert.deepEqual(splitCommand("likho hello aur bye"), [
+    "likho hello aur bye",
+  ]);
+  assert.deepEqual(splitCommand("aur kuch"), ["aur kuch"]);
+  // The caller runs the first part alone only when it is a command.
+  const [head] = splitCommand("hello aur bye likho");
+  assert.equal(local(head), undefined);
+  assert.equal(
+    local(splitCommand("Notepad kholo aur usme hello likho")[0]).text,
+    "notepad",
+  );
+  assert.equal(followUp.exec("phir save karo")[1], "save karo");
+  assert.equal(followUp.exec("uske baad YouTube kholo")[1], "YouTube kholo");
+  assert.equal(followUp.exec("phirki"), null);
 });

@@ -147,17 +147,73 @@ class Updates {
     this.offer = null;
     this.current = app.getVersion();
   }
-  // Only a saved “on” starts the daily check. Until Rose has said that it
-  // asks GitHub, nothing is sent.
-  schedule(choice) {
+  // The dashboard passes its saved preference. Never poll development builds.
+  schedule(choice, scan = () => this.check(false)) {
     this.close();
     this.enabled = choice === true && this.app.isPackaged;
     if (this.updater) this.updater.autoInstallOnAppQuit = this.enabled;
     if (!this.enabled) return;
-    this.launchTimer = setTimeout(() => this.check(false), 30000);
-    this.timer = setInterval(() => this.check(false), day);
+    this.launchTimer = setTimeout(scan, 30000);
+    this.timer = setInterval(scan, day);
     this.launchTimer.unref();
     this.timer.unref();
+  }
+  publish(phase, percent) {
+    this.status = { phase, version: this.offer?.version, percent };
+    this.changed?.();
+  }
+  async scan(silent = false) {
+    if (this.checking || this.ready || (silent && !this.enabled)) return;
+    this.checking = true;
+    if (!silent) this.publish("checking");
+    try {
+      const candidate = await this.latest();
+      if (silent && !this.enabled) return;
+      this.offer = candidate;
+      if (!candidate) return this.publish("current");
+      this.publish(
+        candidate.automatic &&
+          this.app.isPackaged &&
+          (this.platform !== "linux" || process.env.APPIMAGE)
+          ? "available"
+          : "manual",
+      );
+      if (silent && this.notified !== candidate.version) {
+        this.notified = candidate.version;
+        this.announce?.(candidate.version);
+      }
+    } catch {
+      if (this.status?.phase === "checking" || !this.offer) {
+        this.offer = null;
+        this.publish("offline");
+      }
+    } finally {
+      this.checking = false;
+    }
+  }
+  async install(version) {
+    const target = this.offer;
+    if (this.checking || !target || target.version !== version) return;
+    if (this.status.phase === "manual")
+      return this.shell.openExternal(github + "/tag/v" + target.version);
+    if (!["available", "retry", "waiting"].includes(this.status.phase)) return;
+    this.checking = true;
+    try {
+      if (!this.ready) {
+        this.publish("downloading", 0);
+        await this.download(target);
+        this.ready = target;
+      }
+      if (this.busy()) return this.publish("waiting");
+      this.publish("installing");
+      this.beforeRestart();
+      this.updater.quitAndInstall(true, true);
+    } catch {
+      this.ready = null;
+      this.publish("retry");
+    } finally {
+      this.checking = false;
+    }
   }
   // Quitting stops the timers. A downloaded update still installs.
   close() {
@@ -333,12 +389,19 @@ class Updates {
       engine.on("download-progress", (info) => {
         const percent = info?.percent;
         if (typeof percent !== "number" || !Number.isFinite(percent)) return;
-        this.report(Math.max(0, Math.min(100, Math.round(percent))));
+        const clamped = Math.max(0, Math.min(100, Math.round(percent)));
+        if (this.status?.phase === "downloading") {
+          if (this.status.percent !== clamped)
+            this.publish("downloading", clamped);
+          return;
+        }
+        this.report(clamped);
       });
       // Squirrel can still reject the signature after quitAndInstall is called.
       engine.on("error", () => {
         if (!this.ready) return;
         this.ready = null;
+        if (this.status?.phase && this.offer) return this.publish("retry");
         if (this.offer) this.propose(null);
         if (!this.quiet) this.failure().catch(() => {});
       });
@@ -353,9 +416,11 @@ class Updates {
     if (!check?.isUpdateAvailable) throw Error("Update unavailable");
     verifyManifest(check.updateInfo, update);
     this.getting = update.version;
-    this.report(0);
+    const dashboard = this.status?.phase === "downloading";
+    if (!dashboard) this.report(0);
     await engine.downloadUpdate();
-    this.progress("");
+    this.downloaded?.();
+    if (!dashboard) this.progress("");
   }
 }
 module.exports = { findUpdate, installsItself, verifyManifest, Updates };

@@ -141,6 +141,8 @@ const messengers =
   /mobilesms|whatsapp|telegram|signal|slack|discord|teams|messenger|wechat|xinwechat|line\b|kakao|viber|skype|zoom|lark|feishu|dingtalk/i;
 const mail = /apple\.mail|outlook|thunderbird|spark|airmail|olk(?:\.exe)?$/i;
 const files = /apple\.finder|^explorer(?:\.exe)?$/i;
+// A calculator's Delete and Clear keys only take back digits.
+const calculators = /apple\.calculator|^calculator(?:app)?(?:\.exe)?$/i;
 
 const editing =
   /^(?:shift\+)?(?:tab|escape|left|right|up|down|home|end|pageup|pagedown|backspace|[a-z0-9,./=[\]-])$/i;
@@ -201,7 +203,9 @@ function cost(step, { item, app, platform = process.platform } = {}) {
   if (action === "record") found.push("record");
   if (declared.includes(step.effect)) found.push(step.effect);
   if (action === "click" || action === "double_click") {
-    const kind = named(item?.name);
+    if (named(step.target) === "send") found.push("send");
+    let kind = named(item?.name);
+    if (kind === "delete" && calculators.test(app?.id || "")) kind = null;
     if (kind) found.push(kind);
     // Nothing on this computer or in the request says what this click does.
     else if (!item && step.effect !== "none") found.push("unknown");

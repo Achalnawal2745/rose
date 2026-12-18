@@ -1,11 +1,14 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const {
+  displayMoved,
   pointerMode,
   movedDuringAction,
   watchMovement,
+  watchSettling,
   alignWindowsPointer,
   windowsTyping,
+  filterIdleKeyState,
   windowsClick,
   countPresses,
   countStrokes,
@@ -15,6 +18,46 @@ const {
 } = require("../app/input-guard");
 
 const point = (x, y = 0) => ({ x, y });
+
+test("stale Windows state never masks fresh typing, stop, mouse or modifier keys", () => {
+  const down = new Set([65]);
+  let idle = 132000;
+  const held = filterIdleKeyState(
+    (k) => (down.has(k) ? -32768 : 0),
+    () => idle,
+  );
+  assert.equal(windowsTyping(held), false);
+  for (const key of [1, 8, 13, 16, 17, 18, 27, 46, 91, 92, 160, 165]) {
+    down.add(key);
+    assert.equal(held(key), -32768);
+    down.delete(key);
+  }
+  for (const current of [0, 1, 1999, 0xffffffff, undefined]) {
+    idle = current;
+    assert.equal(windowsTyping(held), true);
+  }
+});
+
+test("latched media play/pause does not block commands or mask a real takeover", async () => {
+  const down = new Set([0xb3]);
+  const held = (key) => (down.has(key) ? -32768 : 0);
+  const options = {
+    signal: new AbortController().signal,
+    interrupted: () => false,
+  };
+  assert.equal(windowsTyping(held), false);
+  await waitForEnterRelease(held, options);
+  await waitForApprovalRelease(held, options);
+  for (const key of [27, 65, 0xa2, 0xdb]) {
+    down.add(key);
+    assert.equal(windowsTyping(held), true);
+    await assert.rejects(
+      waitForEnterRelease(held, options),
+      /You took control/,
+    );
+    down.delete(key);
+  }
+});
 
 test("Windows gamepad state cannot masquerade as typing or mask real keys", () => {
   const held = new Set();
@@ -267,6 +310,30 @@ test("Controller still catches deliberate jumps and sustained movement", () => {
   assert.equal(stalled(point(20), 10045), true);
 });
 
+test("a hand leaving a just-clicked button is followed, then movement pauses again", () => {
+  let now = 0;
+  const moved = watchSettling("sensitive", 2000, () => now);
+  assert.equal(moved(point(0)), false);
+  // The hand drifts off the button while the model is still thinking.
+  now = 300;
+  assert.equal(moved(point(10)), false);
+  now = 320;
+  assert.equal(moved(point(19, 2)), false);
+  assert.equal(moved(point(200)), true);
+  // Once it has had time to rest, moving the mouse is taking over again.
+  now = 2100;
+  assert.equal(moved(point(22, 2)), false);
+  assert.equal(moved(point(42, 2)), true);
+});
+
+test("without a click to settle, the first movement still pauses", () => {
+  let now = 5000;
+  const moved = watchSettling("sensitive", 0, () => now);
+  assert.equal(moved(point(0)), false);
+  now = 5045;
+  assert.equal(moved(point(20)), true);
+});
+
 test("Windows realigns tolerated drift in physical coordinates and fails closed on a miss", () => {
   const target = point(-500, 300);
   const screen = {
@@ -362,4 +429,15 @@ test("key presses are counted, but not which ones or the modifiers", () => {
   // Mouse buttons are counted on their own.
   down.add(1);
   assert.equal(strokes(), 3);
+});
+
+test("a work-area-only display change does not stop a request", () => {
+  // macOS changes the work area when a window is minimized into the Dock.
+  assert.equal(displayMoved(["workArea"]), false);
+  assert.equal(displayMoved(["bounds"]), true);
+  assert.equal(displayMoved(["workArea", "scaleFactor"]), true);
+  assert.equal(displayMoved(["rotation"]), true);
+  // display-removed and display-added report no metrics.
+  assert.equal(displayMoved(undefined), true);
+  assert.equal(displayMoved([]), true);
 });

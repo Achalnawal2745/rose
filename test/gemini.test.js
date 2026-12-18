@@ -82,6 +82,201 @@ async function start(bot) {
   await ready;
   return ws;
 }
+test("Gemini routes PCM only during active voice turns and interrupts queued audio", async (t) => {
+  const played = [],
+    heard = [];
+  let stopped = 0;
+  const { bot, answers, errors } = setup(t, "gemini", {
+    playAudio: (b) => played.push(b),
+    stopAudio: () => stopped++,
+    heard: (s) => heard.push(s),
+  });
+  const ws = await start(bot);
+  bot.audio(Buffer.alloc(640));
+  const pcm = Buffer.alloc(640, 20);
+  const part = (mimeType, data = pcm.toString("base64")) => ({
+    inlineData: { mimeType, data },
+  });
+  const modelTurn = {
+    parts: [
+      part("image/jpeg"),
+      part("audio/pcm;rate=24000", "AQ=="),
+      part("audio/pcm;rate=24000"),
+    ],
+  };
+  ws.message({ serverContent: { modelTurn } });
+  assert.equal(played.length, 0);
+  ws.message({ serverContent: { inputTranscription: { text: "what " } } });
+  ws.message({
+    serverContent: { inputTranscription: { text: "color?" }, modelTurn },
+  });
+  assert.deepEqual(played, [pcm]);
+  assert.deepEqual(heard, ["what ", "what color?"]);
+  ws.message({
+    serverContent: { outputTranscription: { text: "red" }, turnComplete: true },
+  });
+  ws.message({
+    serverContent: {
+      interrupted: true,
+      inputTranscription: { text: "next question" },
+    },
+  });
+  assert.equal(stopped, 1);
+  assert.equal(bot.turn.heard, "next question");
+  assert.deepEqual(answers, ["red"]);
+  assert.deepEqual(errors, []);
+});
+test("unacknowledged speech gives feedback once, and silence never authorizes actions", async (t) => {
+  let missed = 0;
+  const { bot, actions } = setup(t, "gemini", { missed: () => missed++ });
+  const ws = await start(bot);
+  const blocks = (count, level = 0) => {
+    for (let i = 0; i < count; i++) bot.audio(Buffer.alloc(640, level));
+  };
+  blocks(400);
+  assert.equal(missed, 0);
+  blocks(10, 9);
+  blocks(299);
+  assert.equal(missed, 0);
+  blocks(305);
+  assert.equal(missed, 1);
+  ws.message({ toolCall: { functionCalls: [call] } });
+  assert.deepEqual(actions, []);
+  blocks(12, 12);
+  await bot.receive({
+    spoken: true,
+    transcript: "hello",
+    delta: "Hi",
+    done: true,
+  });
+  blocks(350);
+  assert.equal(missed, 1);
+});
+test("empty Live response reports missed and the next request still works", async (t) => {
+  let missed = 0;
+  const { bot, actions, answers } = setup(t, "gemini", {
+    missed: () => missed++,
+  });
+  const ws = await start(bot);
+  bot.audio(Buffer.alloc(640));
+  await bot.receive({
+    spoken: true,
+    transcript: "hello",
+    audio: [Buffer.alloc(16)],
+    done: true,
+  });
+  assert.equal(missed, 1);
+  assert.equal(bot.turn, null);
+  assert.deepEqual(answers, []);
+  ws.message({
+    serverContent: {
+      inputTranscription: { text: "test" },
+      outputTranscription: { text: "yes" },
+      turnComplete: true,
+    },
+  });
+  assert.deepEqual(answers, ["yes"]);
+  assert.deepEqual(actions, []);
+});
+test("first voice action waits for its screen and accepts a single follow-up completion", async (t) => {
+  let resolve;
+  const { bot, actions, answers, errors } = setup(t, "gemini", {
+    frame: () => new Promise((r) => (resolve = r)),
+  });
+  await start(bot);
+  bot.audio(Buffer.alloc(640));
+  await bot.receive({ spoken: true, transcript: "show me red" });
+  const first = bot.receive({ calls: [call] });
+  assert.equal(actions.length, 0);
+  bot.screen.frame = async () => blue;
+  resolve(blue);
+  await first;
+  assert.equal(actions.length, 1);
+  await bot.receive({ delta: "Here.", done: true });
+  assert.deepEqual(answers, ["Here."]);
+  assert.equal(bot.turn, null);
+  assert.deepEqual(errors, []);
+});
+test(
+  "Gemini maps a generic close to the spoken window without sending a shortcut",
+  { skip: process.platform === "linux" },
+  async (t) => {
+    const { bot, actions } = setup(t);
+    await start(bot);
+    bot.streaming = true;
+    bot.screen.previous = blue;
+    for (const step of [
+      { action: "click", x: 990, y: 12 },
+      { action: "press", text: "Alt+F4" },
+    ]) {
+      await bot.receive({ spoken: true, transcript: "Chrome band kar de" });
+      assert.equal(actions.length, step.action === "click" ? 0 : 1);
+      await bot.receive({
+        calls: [{ id: step.action, name: "desktop", args: { steps: [step] } }],
+      });
+      assert.deepEqual(actions.at(-1), [
+        { action: "close_window", text: "chrome" },
+      ]);
+      assert.equal(bot.turn, null);
+    }
+  },
+);
+test("Gemini keeps a multi-step screenshot and Gmail task active across fresh observations", async (t) => {
+  const { bot, actions, errors } = setup(t);
+  await start(bot);
+  bot.streaming = true;
+  bot.screen.previous = blue;
+  await bot.receive({
+    spoken: true,
+    transcript: "Screenshot lo aur Gmail mein attach karke send karo",
+  });
+  const sequence = [
+    { action: "save_screenshot", text: "desktop" },
+    { action: "gmail_compose", text: "tester@example.org" },
+    { action: "click", target: "Attach files", x: 300, y: 800 },
+    { action: "attach_file" },
+    { action: "wait" },
+    { action: "click", target: "Send", effect: "send", x: 201, y: 800 },
+  ];
+  for (const [i, step] of sequence.entries()) {
+    await bot.receive({
+      calls: [{ id: String(i), name: "desktop", args: { steps: [step] } }],
+    });
+    await bot.receive({ done: true });
+    assert.ok(bot.turn);
+  }
+  await bot.receive({ done: true });
+  assert.deepEqual(
+    actions,
+    sequence.map((s) => [s]),
+  );
+  assert.equal(bot.turn, null);
+  assert.deepEqual(errors, []);
+});
+test("Gemini waits for a new screen between an attachment and a parallel send request", async (t) => {
+  const { bot, actions } = setup(t);
+  const ws = await start(bot);
+  await bot.ask("Attach this file and send");
+  await bot.receive({
+    calls: [
+      {
+        id: "attach",
+        name: "desktop",
+        args: { steps: [{ action: "attach_file" }] },
+      },
+      {
+        id: "send",
+        name: "desktop",
+        args: { steps: [{ action: "click", target: "Send", effect: "send" }] },
+      },
+    ],
+  });
+  assert.deepEqual(actions, [[{ action: "attach_file" }]]);
+  assert.match(
+    ws.sent.at(-1).toolResponse.functionResponses[1].response.output,
+    /Skipped/,
+  );
+});
 test("Google setup blocks media until handshake and typed input starts no background capture", async (t) => {
   const { bot, answers } = setup(t);
   const asking = bot.ask("What color?");
@@ -827,6 +1022,58 @@ test("Gemini streams an answer to the bar before waiting for the audio turn to e
   assert.deepEqual(previews, ["500"]);
 });
 
+test("a missed click gets a fresh Gemini frame before the same label can be tried again", async (t) => {
+  const { missedClick } = require("../app/controls/guard");
+  let attempts = 0;
+  const { bot } = setup(t, "gemini", {
+    frame: async () => (attempts ? red : blue),
+    act: async () => (++attempts === 1 ? missedClick : "Executed"),
+  });
+  const ws = await start(bot);
+  await bot.ask("Click Connect");
+  const click = (id) => ({
+    id,
+    name: "desktop",
+    args: { steps: [{ action: "click", target: "Connect" }] },
+  });
+  await bot.receive({ calls: [click("first")] });
+  const response = ws.sent.at(-1).toolResponse.functionResponses[0];
+  assert.equal(response.parts[0].inlineData.data, "cmVk");
+  await bot.receive({ calls: [click("second")] });
+  await bot.receive({ calls: [click("third")] });
+  assert.equal(attempts, 2);
+});
+test("Gemini skips parallel actions after a missed click until it has checked the new screen", async (t) => {
+  const { missedClick } = require("../app/controls/guard");
+  let attempts = 0;
+  const { bot } = setup(t, "gemini", {
+    act: async () => {
+      attempts++;
+      return missedClick;
+    },
+  });
+  const ws = await start(bot);
+  await bot.ask("Click Connect and type");
+  await bot.receive({
+    calls: [
+      {
+        id: "first",
+        name: "desktop",
+        args: { steps: [{ action: "click", target: "Connect" }] },
+      },
+      {
+        id: "next",
+        name: "desktop",
+        args: { steps: [{ action: "type", text: "hello" }] },
+      },
+    ],
+  });
+  assert.equal(attempts, 1);
+  assert.match(
+    ws.sent.at(-1).toolResponse.functionResponses[1].response.output,
+    /Skipped/,
+  );
+});
 test("a fresh tool ID cannot repeat a desktop input within a turn, but the next request can", async (t) => {
   const { bot, actions, answers } = setup(t);
   const ws = await start(bot);
@@ -857,7 +1104,10 @@ test("a fresh tool ID cannot repeat a desktop input within a turn, but the next 
 });
 
 test("a final scroll transcript corrects direction, then closes the turn without a second input", async (t) => {
-  const { bot, actions, answers } = setup(t);
+  let chimes = 0;
+  const { bot, actions, answers } = setup(t, "gemini", {
+    acknowledge: () => chimes++,
+  });
   const ws = await start(bot);
   bot.audio(Buffer.alloc(640));
   await flush();
@@ -877,6 +1127,7 @@ test("a final scroll transcript corrects direction, then closes the turn without
   ws.message({ toolCall: { functionCalls: [scroll] } });
   await flush();
   assert.deepEqual(actions, [[{ action: "scroll", dy: -600 }]]);
+  assert.equal(chimes, 1);
   assert.deepEqual(answers, ["Done"]);
   assert.equal(
     ws.sent.at(-1).toolResponse.functionResponses[0].scheduling,
@@ -884,6 +1135,21 @@ test("a final scroll transcript corrects direction, then closes the turn without
   );
   ws.message({ toolCall: { functionCalls: [{ ...scroll, id: "later" }] } });
   assert.equal(actions.length, 1);
+});
+
+test("a failed quick action never gives the success chime or a Done response", async (t) => {
+  const { bot, answers } = setup(t, "gemini", {
+    act: async () =>
+      "The scroll step did not work: No target. Look at the new screenshot and fix it.",
+    acknowledge: () => assert.fail("success chime on failure"),
+  });
+  await start(bot);
+  bot.audio(Buffer.alloc(640));
+  await bot.receive({ spoken: true, transcript: "Scroll down." });
+  await bot.receive({
+    calls: [{ ...call, args: { steps: [{ action: "scroll", dy: 600 }] } }],
+  });
+  assert.deepEqual(answers, ["The scroll step did not work: No target."]);
 });
 
 test("exact OpenRouter voice actions return a result without another response request", async (t) => {

@@ -795,30 +795,63 @@ const screens = {
         tag.replaceChildren(h("i.st.ok"), tr("Connected"));
         key.hidden = true;
         chosen = usable[0].id;
-        below.replaceChildren(
-          choices(
-            tr("Model"),
-            models.slice(0, 40).map((m, i) => ({
-              value: m.id,
-              title: m.id,
-              detail: tr(
-                m.sees
-                  ? "Can see your screen. Passed a quick test."
-                  : m.sees === false
-                    ? "Can’t see pictures, so it can’t help on screen."
-                    : m.named
-                      ? "It answers, but may not see pictures."
-                      : "Not tested yet.",
-              ),
-              badge: !i && m.sees && !m.named && tr("Suggested"),
-              disabled: m.sees === false,
-            })),
-            chosen,
-            (id) => {
-              chosen = id;
-            },
-          ),
-        );
+        // A hosted catalogue such as FastRouter lists hundreds of models, so
+        // only 40 fit at once. Search reaches the rest.
+        const find = h("input.find", {
+          placeholder: tr("Search models"),
+          "aria-label": tr("Search models"),
+          autocomplete: "off",
+          spellcheck: "false",
+        });
+        const list = h("div");
+        const listModels = () => {
+          const query = find.value.trim().toLowerCase();
+          const found = models.filter((m) =>
+            m.id.toLowerCase().includes(query),
+          );
+          // Keep the model Continue will use in sight, even when it doesn't match.
+          const current = models.find((m) => m.id === chosen);
+          const shown = (
+            found.includes(current) ? found : [current, ...found]
+          ).slice(0, 40);
+          list.replaceChildren(
+            choices(
+              tr("Model"),
+              shown.map((m) => ({
+                value: m.id,
+                title: m.id,
+                detail: tr(
+                  m.sees
+                    ? "Can see your screen. Passed a quick test."
+                    : m.sees === false
+                      ? "Can’t see pictures, so it can’t help on screen."
+                      : m.named
+                        ? "It answers, but may not see pictures."
+                        : "Not tested yet.",
+                ),
+                badge: m === models[0] && m.sees && !m.named && tr("Suggested"),
+                disabled: m.sees === false,
+              })),
+              chosen,
+              (id) => {
+                chosen = id;
+              },
+            ),
+            ...(found.length
+              ? []
+              : [
+                  tip(
+                    tr("Nothing found. Only models that can see are listed."),
+                  ),
+                ]),
+          );
+        };
+        find.oninput = listModels;
+        find.onkeydown = (event) => {
+          if (event.key === "Enter") event.preventDefault();
+        };
+        listModels();
+        below.replaceChildren(find, list);
         named.value = "";
         save = async () => {
           next.disabled = true;

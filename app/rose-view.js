@@ -33,10 +33,87 @@ function toast(msg) {
 function mode() {
   const live = $("mode").value === "live";
   $("modeInfo").textContent = live
-    ? "Say “Hey Rose” alone. After Listening appears, give instructions. Your provider can receive audio and primary screen images. Charges may apply."
+    ? "Say “Hey Rose, open Chrome” for a shortcut. For AI, say “Hey Rose” and wait for Listening. Your provider can receive audio and primary screen images. Charges may apply."
     : "Only the listed commands run. No cloud audio. After 30 seconds of silence, say Hey Rose again.";
 }
+function paintUpdate(d) {
+  const { phase, version, percent } = d.update || {};
+  const button = $("upgrade");
+  const labels = {
+    checking: "Checking…",
+    available: "Install & restart",
+    downloading: "Downloading " + percent + "%",
+    installing: "Restarting…",
+    waiting: "Restart to update",
+    manual: "View release ↗",
+    retry: "Retry install",
+    offline: "Retry check",
+  };
+  const label = labels[phase] || "Check for updates";
+  const downloading = phase === "downloading";
+  const box = $("updates");
+  box.dataset.phase = phase || "idle";
+  button.setAttribute("aria-label", label);
+  button.disabled = ["checking", "downloading", "installing"].includes(phase);
+  button.classList.toggle("new", !!version && !button.disabled);
+  const titles = {
+    current: "Up to date",
+    offline: "Could not connect",
+    retry: "Update failed",
+    waiting: "Ready to restart",
+    available: "Update available",
+    manual: "Manual update",
+    checking: "Checking for updates…",
+    installing: "Restarting Rose…",
+    downloading: "Downloading update",
+  };
+  const hints = {
+    available: "Click to install and restart Rose.",
+    current: "Click to check again.",
+    waiting: "End your session, then click to restart.",
+    downloading:
+      "Rose will restart after the download unless a session is active.",
+    offline: "Check your connection and click to retry.",
+    retry: "Click to retry the installation.",
+    manual: "Click to open the release page.",
+  };
+  $("release").textContent = titles[phase] || label;
+  $("updatePercent").textContent = downloading ? percent + "%" : "";
+  $("updateBar").hidden = !downloading;
+  $("updateBar").value = percent || 0;
+  $("updateHint").textContent =
+    "Rose " +
+    (version || d.version) +
+    (hints[phase] ? " · " + hints[phase] : "");
+  $("daily").checked = d.daily && d.packaged;
+  $("daily").parentElement.hidden = !d.packaged;
+}
+$("upgrade").onclick = () => {
+  const version = current?.update?.version;
+  return version ? action("install", version) : action("scan");
+};
+$("daily").onchange = () => action("daily", $("daily").checked);
 function paint(d) {
+  paintUpdate(d);
+  $("routine").checked = d.review === "never";
+  $("routine").disabled = !!d.active;
+  $("spaceCard").hidden = !d.spaceSupported;
+  $("desktopCard").hidden = d.provider === "minicpm";
+  for (const id of ["spaceShortcuts", "shareDesktop"]) {
+    $(id).disabled = !!d.active;
+    $(id).checked = !!d[id];
+  }
+  $("chooseFile").disabled = !!d.active;
+  $("forgetFile").disabled = !!d.active;
+  $("showFile").disabled = !!d.active;
+  $("showFile").hidden = $("forgetFile").hidden = !d.taskFile;
+  $("taskFile").textContent =
+    d.taskFile ||
+    "Saved screenshots and chosen files appear here until you clear them or quit.";
+  $("routineInfo").textContent =
+    d.review === "never"
+      ? "Hands-free is on. Rose never asks for approval and fixes its own mistakes. Press Esc to stop."
+      : "Rose asks before some actions. Turn on hands-free to let it do everything you ask.";
   current = d;
   const names = {
     gemini: "Gemini Live",
@@ -63,7 +140,7 @@ function paint(d) {
     ({
       all: "Clicks & keys",
       clicks: "Clicks",
-      never: "Off · hands-free",
+      never: "Never (hands-free)",
       matters: "Sensitive actions",
     }[d.review] || "Settings");
   $("hands").hidden = d.review !== "never";
@@ -112,41 +189,66 @@ function paint(d) {
   }
   const wake = d.wake !== "off",
     listening = d.voice || dictating || d.wake === "awake";
-  $("privacy").textContent = listening
-    ? "Mic on · Listening"
-    : wake
-      ? "Mic on · Hey Rose"
-      : "Mic off";
-  $("privacy").classList.toggle("on", wake || listening);
-  $("state").textContent = lab
-    ? "Testing Rose"
-    : listening
-      ? "Listening…"
-      : d.active
-        ? "Working…"
+  $("privacy").textContent = d.startingMic
+    ? "Mic starting"
+    : d.muted
+      ? "Mic muted · Tap Space to unmute"
+      : listening
+        ? "Mic on · Listening"
         : wake
-          ? "Say “Hey Rose”"
-          : "What can I do for you?";
-  $("hint").textContent = lab
-    ? "Scripted offline session"
-    : d.voice
-      ? "Voice and screen sharing active"
-      : dictating
-        ? "Speak one English command."
-        : d.wake === "awake"
-          ? "Try “open calculator” or “scroll down”."
-          : wake
-            ? d.wake === "armed"
-              ? "Wake to start AI voice and screen sharing."
-              : "Follow up within 30 seconds without repeating Hey Rose."
-            : "Type a command or use the microphone.";
+          ? "Mic on · Hey Rose"
+          : "Mic off";
+  $("privacy").classList.toggle("on", wake || listening);
+  $("state").textContent = d.startingMic
+    ? "Starting voice…"
+    : d.muted
+      ? "Muted"
+      : lab
+        ? "Testing Rose"
+        : listening
+          ? "Listening…"
+          : d.active
+            ? "Working…"
+            : wake
+              ? "Say “Hey Rose”"
+              : "What can I do for you?";
+  $("hint").textContent = d.startingMic
+    ? "Wait for Listening before speaking."
+    : d.muted
+      ? "Nothing you say reaches the AI. Tap Space once to unmute."
+      : lab
+        ? "Scripted offline session"
+        : d.voice
+          ? "Voice and screen sharing active"
+          : dictating
+            ? "Speak one English command."
+            : d.wake === "awake"
+              ? "Try “open calculator” or “scroll down”."
+              : wake
+                ? d.wake === "armed"
+                  ? "Wake to start AI voice and screen sharing."
+                  : "Follow up within 30 seconds without repeating Hey Rose."
+                : "Type a command or use the microphone.";
   $("wave").classList.toggle("active", !!(listening || d.active || lab));
-  $("mic").title = d.direct
-    ? "Start AI voice and share screen"
-    : "Dictate one English command";
+  const micModel =
+    d.provider === "chatgpt" &&
+    d.direct &&
+    (d.chatAudioModels?.includes(d.model) ? d.model : d.chatAudioModels?.[0]);
+  $("mic").title = micModel
+    ? "Start voice and share screen with " + micModel
+    : d.direct
+      ? "Start AI voice and share screen"
+      : "Dictate one English command";
+  if (micModel && micModel !== d.model)
+    $("detail").textContent = "Text: " + d.model + " · Voice: " + micModel;
   for (const b of all("[data-start]"))
     b.textContent = wake ? "Turn off Hey Rose" : "Enable “Hey Rose”";
   $("mode").disabled = wake;
+  $("liveReplies").checked = d.liveReplies !== false;
+  if (d.kind === "heard") {
+    $("hint").textContent = "Heard · " + d.text;
+    return;
+  }
   if (d.kind === "dictating" && d.text.startsWith("Say your"))
     $("hint").textContent = d.text;
   if (d.text) {
@@ -177,6 +279,12 @@ async function action(op, data) {
   }
 }
 pilot.watch(paint);
+$("routine").onchange = async () => {
+  await action("routine", $("routine").checked);
+  await action("state");
+};
+for (const id of ["chooseFile", "showFile", "forgetFile"])
+  $(id).onclick = () => action(id);
 pilot.transcript((s) => {
   tab("home");
   $("prompt").value = s;
@@ -202,7 +310,7 @@ for (const b of all("[data-start]"))
     }
     $("consent").textContent =
       $("mode").value === "live"
-        ? "Windows listens locally. Saying Hey Rose starts sharing microphone audio and the primary display with your AI provider. Usage may cost money."
+        ? "Windows listens locally. Hey Rose followed by a listed shortcut runs it automatically. Nearby voices can trigger actions. Hey Rose alone starts sharing microphone audio and the primary display with your AI provider. Usage may cost money."
         : "Your mic stays on locally until Stop. After “Hey Rose”, recognized app and navigation commands run automatically. Nearby voices can trigger actions. Say “go to sleep” for standby.";
     dialog.showModal();
   };
@@ -219,6 +327,12 @@ $("mode").onchange = () => {
 $("sound").onchange = () => action("sound", $("sound").checked);
 mode();
 $("speak").onchange = () => action("speak", $("speak").checked);
+for (const id of ["spaceShortcuts", "shareDesktop"])
+  $(id).onchange = async () => {
+    if (!(await action(id, $(id).checked))) $(id).checked = !!current[id];
+  };
+$("liveReplies").onchange = () =>
+  action("liveReplies", $("liveReplies").checked);
 $("copy").onclick = async () => {
   try {
     await navigator.clipboard.writeText("http://localhost:11434/v1");

@@ -2,6 +2,13 @@ const test = require("node:test"),
   assert = require("node:assert/strict");
 const { Listener } = require("../app/wake");
 const { local } = require("../app/commands");
+test("live wake accepts a named shortcut but never arms unprefixed follow-ups", () => {
+  const s = new Listener();
+  assert.equal(s.hear("Hey Rose, open Chrome", 1, true), "open chrome");
+  assert.equal(s.hear("open calculator", 2, true), undefined);
+  assert.equal(s.hear("Hey Rose", 3, true), "wake");
+  assert.equal(s.hear("stop", 4, true), "stop");
+});
 test("standby ignores incidental commands", () => {
   const s = new Listener();
   assert.equal(s.hear("open chrome"), undefined);

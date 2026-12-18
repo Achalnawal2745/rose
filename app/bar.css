@@ -52,6 +52,9 @@
 .heard #wave {
   width: 56px;
 }
+.muted #words {
+  color: var(--color-stop);
+}
 #rec {
   background: var(--color-stop);
   border-radius: 50%;

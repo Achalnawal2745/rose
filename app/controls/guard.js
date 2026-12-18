@@ -6,6 +6,7 @@ const {
   pointTarget,
   findLabel,
   aim,
+  nameScore,
 } = require("./map");
 const { cost, needsHand } = require("./cost");
 
@@ -17,6 +18,7 @@ const elsewhere =
   "Something else may have the keyboard now. Inspect the new image before continuing.";
 const changed =
   "The screen changed. Check the result in the new image before continuing.";
+const missedClick = "Nothing was clicked: the screen changed before the click.";
 const safeKey =
   /^(?:tab|shift\+tab|escape|left|right|up|down|home|end|pageup|pagedown|primary\+[lfta=\-1-9]|ctrl\+(?:shift\+)?tab)$/i;
 
@@ -33,12 +35,28 @@ function centerButton(step, item) {
 function needsReview(step) {
   // A control's name comes from the active app and cannot establish intent.
   if (step.action.includes("click")) return true;
-  if (step.action === "press") return !safeKey.test(step.text);
-  return ["record", "copy_region", "type"].includes(step.action);
+  if (step.action === "press")
+    return step.effect === "send" || !safeKey.test(step.text);
+  return [
+    "record",
+    "copy_region",
+    "type",
+    "close_window",
+    "save_screenshot",
+  ].includes(step.action);
 }
 const mutates = (s) =>
   s.action.includes("click") ||
-  ["type", "press", "scroll", "open"].includes(s.action);
+  [
+    "type",
+    "press",
+    "scroll",
+    "open",
+    "focus",
+    "gmail_compose",
+    "attach_file",
+    ...require("../window-control").operations,
+  ].includes(s.action);
 function signature({ action, x, y, dy, text }, item) {
   if (action.includes("click")) {
     if (!item) {
@@ -174,8 +192,10 @@ class Guard {
   }
   asks(step, item, kind) {
     const mode = this.reviewMode();
-    // Hands-free: the person allowed everything they ask for by voice.
+    // Hands-free: the person already allowed everything they ask for,
+    // sends included. Nothing waits for a click on Allow.
     if (mode === "never") return false;
+    if (kind === "send" || step.effect === "send") return true;
     // A numbered selection is chosen locally from a badge, so it always gets
     // the preview and one-time approval promised in SECURITY.md.
     if (item?.number != null) return true;
@@ -372,6 +392,17 @@ class Guard {
   // review, so nothing more leaves the computer.
   async aim(step) {
     const { signal, observation } = this;
+    if (step.action.includes("click") && step.target && step.x == null) {
+      const item = findLabel(await (observation?.map || this.map()), {
+        label: step.target,
+      });
+      if (!item)
+        throw new Changed(
+          "No unique control with that name. Check the screen.",
+        );
+      await this.select(item);
+      return { ...step, x: item.x, y: item.y };
+    }
     if (
       !observation ||
       !step.action.includes("click") ||
@@ -389,8 +420,50 @@ class Guard {
     }
     signal.throwIfAborted();
     const found = aim(items, step, bounds);
+    if (
+      this.reviewMode() === "never" &&
+      step.target &&
+      !found?.named &&
+      (found || items.some((item) => nameScore(item.name, step.target) === 3))
+    )
+      throw new Changed("The named control is not at this position.");
     if (!found) return step;
     return { ...step, x: found.x, y: found.y };
+  }
+  // Only for an unsent click. A new position must be independently identified
+  // in the same window. A matching screenshot patch alone is insufficient.
+  async refind(step, check) {
+    const { signal, observation } = this;
+    this.cached = null;
+    const previous = await observation?.map;
+    signal.throwIfAborted();
+    const old = previous && hit(previous, step.x, step.y);
+    const window = old?.target.window || previous?.[0]?.target.window;
+    if (!window || old?.number != null) return null;
+    const sameName = old && (!step.target || nameScore(old.name, step.target));
+    const label = sameName ? old.name : step.target;
+    if (!label) return null;
+    await check();
+    await this.delay(110);
+    await check();
+    const frame = await this.read();
+    signal.throwIfAborted();
+    if (!frame) return null;
+    const items = await this.map();
+    signal.throwIfAborted();
+    await check();
+    const item = findLabel(items, { label });
+    if (
+      !item ||
+      item.target.window !== window ||
+      (sameName && item.role !== old.role) ||
+      (!step.target && item.target.control.id !== old.target.control.id) ||
+      hit(items, item.x, item.y) !== item ||
+      observation !== this.observation
+    )
+      return null;
+    this.observation = { frame, map: items };
+    return { ...step, x: item.x, y: item.y };
   }
   takeFrame() {
     const cached = this.cached;
@@ -401,7 +474,7 @@ class Guard {
   async before(
     step,
     check,
-    { requireReview = false, usePointer = false } = {},
+    { requireReview = false, usePointer = false, retargeted = false } = {},
   ) {
     const { signal, observation } = this;
     this.cached = null;
@@ -493,6 +566,10 @@ class Guard {
         stale(true);
       signal.throwIfAborted();
     }
+    // Windows binds Close to a specific native window and rechecks its
+    // handle before posting SC_CLOSE. A moving page is still that window.
+    if (step.action === "close_window" && process.platform === "win32")
+      return { reviewed };
     // A target must still look as it did in the proposal after confirmation.
     // This also protects unlabelled controls and apps with no accessibility API.
     // The bar and the question can still be in the first picture after it closed,
@@ -526,10 +603,19 @@ class Guard {
       }
       if (this.patchMatches(frame, now, step, area)) break;
       if (!--looks) {
+        if (
+          retargeted &&
+          usePointer &&
+          item &&
+          !reviewed &&
+          this.reviewMode() === "never"
+        )
+          return { frame: now, target: item.target, reviewed };
         // What the person approved must be what is clicked. Otherwise the
         // page simply moved on since the model looked: find the control it
         // named on the current screen instead of giving up.
-        if (reviewed || !click) stale(reviewed);
+        if (reviewed || !click || this.reviewMode() === "never")
+          stale(reviewed);
         const again = await this.relook(step, now, check);
         if (!again) stale();
         return again;
@@ -638,7 +724,7 @@ class Guard {
       signal.throwIfAborted();
       if (at?.window !== target.window) stale(reviewed);
     } else if (target && same !== true) {
-      if (reviewed || !point) stale(reviewed);
+      if (reviewed || !point || this.reviewMode() === "never") stale(reviewed);
     }
     if (same === true && point) return;
     signal.throwIfAborted();
@@ -824,4 +910,4 @@ class Guard {
       : changed;
   }
 }
-module.exports = { Guard, Changed, needsReview, mutates };
+module.exports = { Guard, Changed, needsReview, mutates, missedClick };

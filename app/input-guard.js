@@ -42,6 +42,21 @@ function watchMovement(mode) {
   };
 }
 
+// A hand that just clicked a button may still drift. Until `settleUntil`,
+// follow it instead of reporting a takeover, then measure from where it rests.
+function watchSettling(mode, settleUntil, now = () => performance.now()) {
+  let moved = watchMovement(mode);
+  let origin;
+  return (point) => {
+    origin ??= point;
+    if (!moved(point, now())) return false;
+    if (now() >= settleUntil || distance(origin, point) > 24) return true;
+    moved = watchMovement(mode);
+    moved(point, now());
+    return false;
+  };
+}
+
 // Windows sends a click wherever the cursor is. Use the user's tolerance to
 // decide whether to retry a drifting pointer, never to accept a nearby click.
 function alignWindowsPointer(target, current, screen, move, mode) {
@@ -58,8 +73,30 @@ function alignWindowsPointer(target, current, screen, move, mode) {
   throw Error("Paused · The pointer moved off target");
 }
 
+// A non-repeating key can stay marked down long after the last input.
+// Check Windows idle time again on every positive sample. A fresh event,
+// even on the same key, immediately restores the takeover signal.
+function filterIdleKeyState(read, idleMs) {
+  return (vk) => {
+    const state = read(vk);
+    if (
+      state >= 0 ||
+      vk <= 18 ||
+      vk === 27 ||
+      vk === 46 ||
+      (vk >= 91 && vk <= 93) ||
+      (vk >= 160 && vk <= 165)
+    )
+      return state;
+    const idle = idleMs();
+    return idle >= 2000 && idle < 0x80000000 ? 0 : state;
+  };
+}
 function* windowsKeys(held) {
   for (let vk = 8; vk < 223; vk++) {
+    // Some media devices leave VK_MEDIA_PLAY_PAUSE latched even at rest.
+    // It cannot type into the target. Still check every other keyboard key.
+    if (vk === 0xb3) continue;
     // VK_GAMEPAD_A through VK_GAMEPAD_RIGHT_THUMBSTICK_LEFT are controller
     // states. A separately mapped keyboard key still counts as typing.
     if (vk >= 0xc3 && vk <= 0xda) continue;
@@ -250,10 +287,25 @@ function waitForEnterRelease(held, { keys = [13], ...options } = {}) {
   return waitForRelease(held, keys, options);
 }
 
+// Screenshots and clicks depend on a display's bounds, scale and rotation.
+// The work area alone changes whenever the Dock or taskbar does, for example
+// when macOS adds a minimized window to the Dock, and that moves nothing on
+// screen. Any other or unknown change still counts.
+function displayMoved(changedMetrics) {
+  return !(
+    Array.isArray(changedMetrics) &&
+    changedMetrics.length > 0 &&
+    changedMetrics.every((metric) => metric === "workArea")
+  );
+}
+
 module.exports = {
+  displayMoved,
+  filterIdleKeyState,
   pointerMode,
   movedDuringAction,
   watchMovement,
+  watchSettling,
   alignWindowsPointer,
   windowsKeys,
   windowsTyping,

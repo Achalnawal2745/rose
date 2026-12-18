@@ -372,6 +372,9 @@ const korean = {
   "Stopped. Press Esc again to hide.":
     "중지했습니다. 숨기려면 Esc를 다시 누르세요.",
   "Opening {name}": "{name} 여는 중",
+  "Switching to {name}": "{name}(으)로 전환하는 중",
+  "Next: {text}": "다음: {text}",
+  "{found} opened instead of {name}": "{name} 대신 {found}이(가) 열렸습니다",
   "Saved to Movies": "‘동영상’ 폴더에 저장됨",
   "Saved to Videos": "‘비디오’ 폴더에 저장됨",
   "Choose a connection in Settings and save before sharing your screen.":
@@ -477,10 +480,10 @@ const korean = {
   "Moving, sending, buying, deleting": "이동, 전송, 구매, 삭제",
   "Every click and keystroke": "모든 클릭과 키 입력",
   "Slower. You approve each step.": "더 느립니다. 단계마다 승인합니다.",
-  Never: "안 함",
-  "Never asks": "확인하지 않음",
+  "Hands-free": "핸즈프리",
   "Clicks and typing": "클릭과 입력",
-  "Rose acts without checking with you.": "Rose가 확인 없이 작업합니다.",
+  "Rose never asks. Everything you request runs automatically, and it fixes its own mistakes.":
+    "Rose는 묻지 않습니다. 요청한 모든 작업을 자동으로 실행하고 실수도 스스로 고칩니다.",
   "A wrong click could send, buy or delete something. Stop still works at any time.":
     "잘못 클릭하면 전송, 구매 또는 삭제될 수 있습니다. 언제든지 중지할 수 있습니다.",
   "You can always say or press Stop.":
@@ -713,6 +716,8 @@ const korean = {
   "Choose a model first.": "먼저 모델을 선택하세요.",
 
   Listening: "듣는 중",
+  Muted: "음소거됨",
+  "Muted · Tap Space to unmute": "음소거됨 · 스페이스를 한 번 눌러 해제",
   Working: "작업 중",
 
   "Quit Rose": "Rose 종료",
@@ -1114,6 +1119,9 @@ const simplifiedChinese = {
   "Turn on access": "打开权限",
   "Stopped. Press Esc again to hide.": "已停止。再按一次 Esc 可隐藏。",
   "Opening {name}": "正在打开 {name}",
+  "Switching to {name}": "正在切换到 {name}",
+  "Next: {text}": "下一步：{text}",
+  "{found} opened instead of {name}": "打开的是 {found}，不是 {name}",
   "Saved to Movies": "已存储到“影片”文件夹",
   "Saved to Videos": "已保存到“视频”文件夹",
   "Didn’t catch that. Try again?": "没有听清。再说一次？",
@@ -1212,10 +1220,10 @@ const simplifiedChinese = {
   "Moving, sending, buying, deleting": "移动、发送、购买、删除",
   "Every click and keystroke": "每次点按和按键",
   "Slower. You approve each step.": "较慢。每一步都由你批准。",
-  Never: "从不",
-  "Never asks": "从不询问",
+  "Hands-free": "免手动操作",
   "Clicks and typing": "点按和输入操作",
-  "Rose acts without checking with you.": "Rose 会直接操作，不再询问。",
+  "Rose never asks. Everything you request runs automatically, and it fixes its own mistakes.":
+    "Rose 不会请求确认。你要求的所有操作都会自动执行，出错时也会自行纠正。",
   "A wrong click could send, buy or delete something. Stop still works at any time.":
     "误点可能会发送、购买或删除内容。你仍可随时停止。",
   "You can always say or press Stop.": "你随时可以说“停止”或按停止。",
@@ -1432,6 +1440,8 @@ const simplifiedChinese = {
   "Choose a model first.": "请先选择模型。",
 
   Listening: "正在聆听",
+  Muted: "已静音",
+  "Muted · Tap Space to unmute": "已静音 · 轻按一次空格键取消静音",
   Working: "正在处理",
 
   "Quit Rose": "退出 Rose",
@@ -1897,6 +1907,9 @@ const traditionalChinese = {
   "Turn on access": "開啟權限",
   "Stopped. Press Esc again to hide.": "已停止。再按一次 Esc 可隱藏。",
   "Opening {name}": "正在開啟 {name}",
+  "Switching to {name}": "正在切換到 {name}",
+  "Next: {text}": "下一步：{text}",
+  "{found} opened instead of {name}": "開啟的是 {found}，不是 {name}",
   "Saved to Movies": "已儲存到「影片」檔案夾",
   "Saved to Videos": "已儲存到「影片」資料夾",
   "Didn’t catch that. Try again?": "沒有聽清楚。再說一次？",
@@ -1995,10 +2008,10 @@ const traditionalChinese = {
   "Moving, sending, buying, deleting": "移動、傳送、購買、刪除",
   "Every click and keystroke": "每次點按和按鍵",
   "Slower. You approve each step.": "較慢。每一步都由你核准。",
-  Never: "永不",
-  "Never asks": "永不詢問",
+  "Hands-free": "免手動操作",
   "Clicks and typing": "點按和輸入操作",
-  "Rose acts without checking with you.": "Rose 會直接操作，不再詢問。",
+  "Rose never asks. Everything you request runs automatically, and it fixes its own mistakes.":
+    "Rose 不會請你確認。你要求的所有操作都會自動執行，出錯時也會自行修正。",
   "A wrong click could send, buy or delete something. Stop still works at any time.":
     "誤按可能會傳送、購買或刪除內容。你仍可隨時停止。",
   "You can always say or press Stop.": "你隨時可以說「停止」或按停止。",
@@ -2215,6 +2228,8 @@ const traditionalChinese = {
   "Choose a model first.": "請先選擇模型。",
 
   Listening: "正在聆聽",
+  Muted: "已靜音",
+  "Muted · Tap Space to unmute": "已靜音 · 輕按一次空白鍵取消靜音",
   Working: "正在處理",
 
   "Quit Rose": "結束 Rose",

@@ -87,6 +87,25 @@ function loadBar(options = {}) {
     },
     AudioContext: class {
       audioWorklet = { addModule: async () => {} };
+      currentTime = 1;
+      createBuffer(channels, n, rate) {
+        const samples = new Float32Array(n);
+        return { duration: n / rate, rate, getChannelData: () => samples };
+      }
+      createBufferSource() {
+        const source = {
+          connect() {},
+          disconnect() {},
+          start(when) {
+            this.when = when;
+          },
+          stop() {
+            this.stopped = true;
+          },
+        };
+        options.sources.push(source);
+        return source;
+      }
       destination = {};
       createMediaStreamSource() {
         return { connect: () => ({ connect: () => ({}) }) };
@@ -144,24 +163,48 @@ function loadBar(options = {}) {
   };
 }
 
-test("spoken words show in the bar and never land in the typed draft", async () => {
-  const { get, sent, ui, submit } = loadBar();
+test("voice playback queues 24 kHz PCM and clears it on interruption or reset", async () => {
+  const sources = [];
+  const { submit, ui, processors, get } = loadBar({ sources });
   await submit();
+  assert.equal(get("wave").hidden, true);
+  processors[0].port.onmessage({ data: new ArrayBuffer(960) });
+  const bytes = Buffer.from([0, 0, 0, 128, 0, 64]).subarray(2);
+  await ui("voiceAudio", bytes);
+  await ui("voiceAudio", bytes);
+  assert.deepEqual([...sources[0].buffer.getChannelData(0)], [-1, 0.5]);
+  assert.equal(sources[0].buffer.rate, 24000);
+  assert.equal(sources[1].when, sources[0].when + 2 / 24000);
+  await ui("silence");
+  assert.ok(sources.every((s) => s.stopped));
+  await ui("voiceAudio", bytes);
+  await ui("reset");
+  assert.equal(sources[2].stopped, true);
+  await ui("voiceAudio", bytes);
+  assert.equal(sources.length, 3);
+});
+test("spoken words show in the bar and never land in the typed draft", async () => {
+  const { get, sent, ui, submit, processors } = loadBar();
+  await submit();
+  const data = new ArrayBuffer(960);
+  processors[0].port.onmessage({ data });
   assert.equal(get("wave").hidden, false);
   assert.equal(get("stop").hidden, false);
   await ui("partial", "open calculator");
   assert.equal(get("words").textContent, "open calculator");
   assert.equal(get("prompt").value, "");
   await submit();
-  assert.deepEqual(sent, [["stop"]]);
+  assert.deepEqual(sent, [["audio", data], ["stop"]]);
   await ui("reset");
   assert.equal(get("words").hidden, true);
   assert.equal(get("prompt").hidden, false);
 });
 
 test("a typed draft survives a voice session and submits as typed", async () => {
-  const { get, sent, ui, submit } = loadBar();
+  const { get, sent, ui, submit, processors } = loadBar();
   await submit();
+  const data = new ArrayBuffer(960);
+  processors[0].port.onmessage({ data });
   get("prompt").value = "my draft";
   await ui("partial", "click save");
   assert.equal(get("words").textContent, "click save");
@@ -171,7 +214,10 @@ test("a typed draft survives a voice session and submits as typed", async () => 
   await ui("reset");
   assert.equal(get("prompt").value, "my draft");
   await submit();
-  assert.deepEqual(sent, [["command", "my draft"]]);
+  assert.deepEqual(sent, [
+    ["audio", data],
+    ["command", "my draft"],
+  ]);
   assert.equal(get("prompt").value, "");
 });
 

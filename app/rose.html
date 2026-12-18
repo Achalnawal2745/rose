@@ -33,8 +33,40 @@
     <main>
       <header>
         <button data-tab="models" id="model">Local commands</button
-        ><span class="push"></span><span id="hands" hidden>Hands-free</span
-        ><span id="privacy">Mic off</span
+        ><span class="push"></span><span id="hands" hidden>Hands-free</span>
+        <div id="updates">
+          <button
+            id="upgrade"
+            type="button"
+            aria-label="Check for updates"
+            aria-describedby="release"
+          >
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path
+                d="M12 3v12m-5-5 5 5 5-5M4 15v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"
+              />
+            </svg>
+          </button>
+          <div id="updateCard">
+            <div class="updatePanel">
+              <div class="updateLine">
+                <b id="release" role="status"></b
+                ><span id="updatePercent"></span>
+              </div>
+              <progress
+                id="updateBar"
+                max="100"
+                value="0"
+                hidden
+              ></progress>
+              <div id="updateHint"></div>
+              <label
+                ><input type="checkbox" id="daily" /> Check daily</label
+              >
+            </div>
+          </div>
+        </div>
+        <span id="privacy">Mic off</span
         ><button data-op="stop" id="stop">■ Stop <kbd>Esc</kbd></button>
       </header>
       <section id="home">
@@ -79,6 +111,17 @@
       <section id="voice" hidden>
         <h1>Voice</h1>
         <p>Wake Rose once, then give follow-up commands.</p>
+        <article id="spaceCard">
+          <label
+            ><input type="checkbox" id="spaceShortcuts" /> Use Space
+            shortcuts</label
+          >
+          <p>
+            Double-tap Space to start or stop Rose. A live voice session shares
+            your mic and screen. Tap once to mute or unmute the mic. Screen
+            sharing continues while muted. Space also reaches the active app.
+          </p>
+        </article>
         <article data-windows>
           <h3>Hey Rose</h3>
           <p>
@@ -108,8 +151,12 @@
         </article>
         <article>
           <label
+            ><input type="checkbox" id="liveReplies" /> Play Gemini Live voice
+            replies</label
+          >
+          <label
             ><input type="checkbox" id="sound" /> Play a soft chime when Rose
-            starts and stops listening</label
+            starts or stops listening and finishes a quick action</label
           >
         </article>
         <article data-windows>
@@ -127,6 +174,34 @@
       </section>
       <section hidden id="models">
         <h1>Connections</h1>
+        <article id="desktopCard">
+          <label
+            ><input type="checkbox" id="shareDesktop" /> Share desktop context
+            with AI</label
+          >
+          <p>
+            Include open window titles and up to 30 minutes of Rose actions with
+            supported AI requests. Titles can contain private information.
+            Switching this off clears the local history.
+          </p>
+        </article>
+        <article id="taskControls">
+          <h3>Desktop control</h3>
+          <label
+            ><input type="checkbox" id="routine" /> Hands-free: never ask for
+            approval</label
+          >
+          <p id="routineInfo">
+            Rose does everything you ask without approval popups and fixes its
+            own mistakes. Press Esc to stop.
+          </p>
+          <div class="fileRow">
+            <button id="chooseFile">Choose file</button>
+            <button id="showFile" hidden>Show in folder</button>
+            <button id="forgetFile" hidden>Clear</button>
+          </div>
+          <small id="taskFile" role="status"></small>
+        </article>
         <p>Choose how Rose understands your screen.</p>
         <article>
           <small>Current connection</small>

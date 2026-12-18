@@ -347,6 +347,28 @@ dialog {
 article p {
   margin-bottom: 14px;
 }
+#taskControls label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 12px;
+}
+#routine {
+  accent-color: var(--good);
+  margin: 0;
+}
+.fileRow {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  border-top: 1px solid var(--line);
+  padding-top: 14px;
+}
+#taskFile {
+  display: block;
+  overflow-wrap: anywhere;
+  margin: 9px 0 0;
+}
 article input[type="text"] {
   display: block;
   width: 100%;
@@ -425,4 +447,135 @@ time {
 }
 label {
   cursor: pointer;
+}
+
+#updates {
+  position: relative;
+  z-index: 5;
+}
+#upgrade {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--muted);
+}
+#upgrade:hover {
+  background: var(--hover);
+  color: var(--ink);
+}
+#upgrade.new {
+  background: #ffcf54;
+  color: #422d00;
+  box-shadow: 0 0 0 3px #ffbc1926;
+}
+#upgrade.new:hover {
+  background: #ffdc80;
+}
+#upgrade:disabled {
+  color: var(--accent);
+  cursor: progress;
+}
+#updates[data-phase="current"] #upgrade {
+  color: var(--good);
+}
+#updates[data-phase="offline"] #upgrade {
+  color: #d36a35;
+}
+#upgrade:disabled::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  border: 2px solid var(--line);
+  border-top-color: var(--accent);
+  animation: updateSpin 0.9s linear infinite;
+}
+@keyframes updateSpin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  #upgrade:disabled::after {
+    animation: none;
+  }
+}
+#updateCard {
+  display: none;
+  position: absolute;
+  top: 100%;
+  right: -28px;
+  width: 264px;
+  padding-top: 10px;
+}
+#updates:is(
+    :hover,
+    :focus-within,
+    [data-phase="downloading"],
+    [data-phase="installing"]
+  )
+  #updateCard {
+  display: block;
+}
+.updatePanel {
+  background: var(--bg);
+  color: var(--muted);
+  border: 1px solid var(--line);
+  border-radius: 15px;
+  padding: 15px 16px;
+  font-size: 12px;
+  line-height: 1.5;
+  box-shadow:
+    0 10px 36px #0002,
+    0 2px 5px #0001;
+}
+.updateLine {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 14px;
+  color: var(--ink);
+}
+#updatePercent {
+  font-variant-numeric: tabular-nums;
+  color: var(--accent);
+  font-weight: 600;
+}
+#updateHint {
+  margin-top: 5px;
+}
+#updateBar {
+  appearance: none;
+  display: block;
+  width: 100%;
+  height: 6px;
+  margin: 11px 0 8px;
+}
+#updateBar::-webkit-progress-bar {
+  background: var(--hover);
+  border-radius: 6px;
+  overflow: hidden;
+}
+#updateBar::-webkit-progress-value {
+  background: var(--accent);
+  border-radius: 6px;
+  transition: width 0.2s;
+}
+#updates label {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  border-top: 1px solid var(--line);
+  padding-top: 10px;
+  margin-top: 12px;
+  cursor: pointer;
+}
+#daily {
+  margin: 0;
+  accent-color: var(--good);
 }

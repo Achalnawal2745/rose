@@ -102,4 +102,20 @@ function humanPath(
 const settleBeforeClick = (random = Math.random) =>
   Math.round(45 + random() * 55);
 
-module.exports = { humanPath, duration, settleBeforeClick };
+// Keep wheel detents intact. Some Windows applications drop fractional ticks.
+function wheelPath(dy) {
+  const count = Math.min(16, Math.max(1, Math.floor(Math.abs(dy) / 120)));
+  const result = [];
+  let sent = 0;
+  for (let i = 1; i <= count; i++) {
+    const total = i === count ? dy : Math.round((dy * i) / count / 120) * 120;
+    result.push({
+      dy: total - sent,
+      delay: i === 1 ? 0 : Math.round(16 + 24 * Math.abs((2 * i) / count - 1)),
+    });
+    sent = total;
+  }
+  return result;
+}
+
+module.exports = { humanPath, duration, settleBeforeClick, wheelPath };

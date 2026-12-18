@@ -13,6 +13,8 @@ let prefs,
   hint = "",
   over = false,
   voice = false,
+  // One tap on Space mutes Rose while it listens.
+  muted = false,
   audioReady = false,
   busy = false,
   stream,
@@ -37,7 +39,7 @@ function wantedWidth() {
   if (!$("sheet").hidden || !$("settings").hidden) return 352;
   if (mode === "idle" && (!hint || input.value))
     return over || input.value ? 320 : 240;
-  if (mode === "listening" && !said) return 190;
+  if (mode === "listening" && !said && !muted) return 190;
   const style = getComputedStyle(input);
   measure.font = style.font || style.fontSize + " sans-serif";
   const extra = { listening: 180, paused: 88 + $("carry").offsetWidth };
@@ -80,21 +82,24 @@ function refresh() {
   const idle = mode === "idle";
   const running = voice || busy || ["listening", "working"].includes(mode);
   const recording = mode === "recording";
+  // Muted while listening: it says so in place of the voice.
+  const quiet = muted && mode === "listening";
   panel.classList.toggle(
     "wide",
     idle && (over || typed || !$("settings").hidden),
   );
   panel.classList.toggle("listening", mode === "listening");
   panel.classList.toggle("heard", mode === "listening" && !!said);
+  panel.classList.toggle("muted", quiet);
   input.hidden = !idle;
   input.placeholder =
     !$("sheet").hidden && $("sheet").dataset.kind === "reply"
       ? tr("Ask a follow-up…")
       : hint || tr("Ask Rose…");
-  $("words").hidden = idle || (mode === "listening" && !said);
-  $("words").textContent = said;
+  $("words").hidden = idle || (mode === "listening" && !said && !quiet);
+  $("words").textContent = quiet ? tr("Muted · Tap Space to unmute") : said;
   $("rec").hidden = !recording;
-  $("wave").hidden = mode !== "listening";
+  $("wave").hidden = mode !== "listening" || quiet;
   $("gear").hidden = !idle || !!prefs?.wayland;
   const open = !$("settings").hidden;
   $("gear").replaceChildren(draw(open ? "close" : "gear"));
@@ -115,7 +120,7 @@ function refresh() {
   $("go").replaceChildren(draw(typed ? "send" : "mic"));
   $("go").title = tr(typed ? "Send" : "Start listening");
   $("go").setAttribute("aria-label", $("go").title);
-  if (mode === "listening") wave.start();
+  if (mode === "listening" && !quiet) wave.start();
   else wave.stop();
   fit();
 }
@@ -307,14 +312,54 @@ function releaseDisplay() {
   frameCanvas.width = 0;
   opening = null;
 }
+// Play adjacent PCM chunks on one clock. The browser resamples output to
+// the context rate. Only the microphone source is wired into the worklet.
+const replySources = new Set();
+let nextReply = 0;
+function stopReplyAudio() {
+  for (const source of replySources) {
+    source.stop();
+    source.disconnect();
+  }
+  replySources.clear();
+  nextReply = 0;
+}
+function playReply(bytes) {
+  if (
+    !voice ||
+    !context ||
+    mode === "waiting" ||
+    !bytes?.byteLength ||
+    bytes.byteLength % 2 ||
+    nextReply > context.currentTime + 20
+  )
+    return;
+  const pcm = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const buffer = context.createBuffer(1, bytes.byteLength / 2, 24000);
+  const samples = buffer.getChannelData(0);
+  for (let i = 0; i < samples.length; i++)
+    samples[i] = pcm.getInt16(i * 2, true) / 32768;
+  const source = context.createBufferSource();
+  source.buffer = buffer;
+  source.connect(context.destination);
+  source.onended = () => {
+    replySources.delete(source);
+    source.disconnect();
+  };
+  replySources.add(source);
+  const start = Math.max(context.currentTime + 0.025, nextReply);
+  source.start(start);
+  nextReply = start + buffer.duration;
+}
 function reset() {
+  stopReplyAudio();
   release();
   clearTimeout(audioTimer);
   context?.close();
   context = null;
   stream?.getTracks().forEach((t) => t.stop());
   stream = null;
-  voice = audioReady = busy = waiting = false;
+  voice = audioReady = busy = waiting = muted = false;
   if (!["idle", "done", "paused"].includes(mode)) show("idle");
   refresh();
 }
@@ -323,7 +368,7 @@ async function startVoice(automatic) {
   const session = await sky.invoke("voice", automatic);
   if (v !== version || !session) return;
   voice = true;
-  show("listening");
+  show("working", tr("Starting voice…"));
   const mic = await navigator.mediaDevices.getUserMedia({
     audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true },
   });
@@ -363,7 +408,7 @@ async function startVoice(automatic) {
     lastBlock = performance.now();
     if (!audioReady) {
       audioReady = true;
-      refresh();
+      show("listening");
     }
     wave.set(loudness(data));
     sky.send("audio", data);
@@ -576,7 +621,20 @@ sky.on("ui", async (name, data) => {
     case "listen":
       if (!voice) beginVoice();
       break;
+    case "voiceAudio":
+      playReply(data);
+      break;
+    case "silence":
+      stopReplyAudio();
+      break;
+    case "heard":
+      if (voice && (mode === "working" || mode === "listening")) {
+        said = data;
+        refresh();
+      }
+      break;
     case "review":
+      if (data) stopReplyAudio();
       // The question has its own window, right on top of the bar.
       if (data) show("waiting", tr("Waiting for you"));
       else if (mode === "waiting") show(voice ? "listening" : "working");
@@ -589,6 +647,11 @@ sky.on("ui", async (name, data) => {
       break;
     case "listening":
       if (voice) show("listening");
+      break;
+    case "muted":
+      muted = !!data;
+      if (mode === "listening") announce(tr(muted ? "Muted" : "Listening"));
+      refresh();
       break;
     case "answering": {
       clearTimeout(startErrorTimer);
@@ -638,6 +701,7 @@ sky.on("ui", async (name, data) => {
       release();
       break;
     case "cancel":
+      stopReplyAudio();
       if (recorder?.state === "recording") recorder.stop();
       break;
     case "media":

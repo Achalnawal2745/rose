@@ -70,6 +70,30 @@ test("a model can add a question but never remove one", () => {
   assert.equal(cost(click("made up"), { item: item("Continue") }), null);
 });
 
+test("a calculator's Delete key is not deleting anything", () => {
+  const calculator = { id: "com.apple.calculator", name: "Calculator" };
+  assert.equal(
+    cost(click("none"), { item: item("Delete"), app: calculator }),
+    null,
+  );
+  assert.equal(
+    cost(click("none"), {
+      item: item("Delete"),
+      app: { id: "CalculatorApp.exe" },
+    }),
+    null,
+  );
+  // Elsewhere Delete still asks, and so does a model that says it deletes.
+  assert.equal(
+    cost(click("none"), { item: item("Delete"), app: browser }),
+    "delete",
+  );
+  assert.equal(
+    cost(click("delete"), { item: item("Delete"), app: calculator }),
+    "delete",
+  );
+});
+
 test("anything Rose can’t place asks first", () => {
   assert.equal(cost(click(), {}), "unknown");
   assert.equal(cost(press("enter"), { app: browser }), "unknown");

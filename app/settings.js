@@ -31,7 +31,7 @@ const askNames = {
   matters: "Moving, sending, buying, deleting",
   all: "Every click and keystroke",
   clicks: "Clicks and typing",
-  never: "Never asks",
+  never: "Hands-free",
 };
 function accessRows() {
   const { input, screen, mic } = prefs.permissions;
@@ -236,7 +236,9 @@ const pages = {
             value: key(m),
             title: m.name,
             detail: tr(m.detail),
-            badge: !i && list.length > 1 && !live && tr("Suggested"),
+            badge: chat
+              ? prefs.chatAudioModels?.includes(m.id) && tr("Voice")
+              : !i && list.length > 1 && !live && tr("Suggested"),
           })),
           current,
           attempt((value) => {
@@ -429,8 +431,10 @@ const pages = {
           },
           {
             value: "never",
-            title: tr("Never"),
-            detail: tr("Rose acts without checking with you."),
+            title: tr("Hands-free"),
+            detail: tr(
+              "Rose never asks. Everything you request runs automatically, and it fixes its own mistakes.",
+            ),
           },
         ],
         prefs.reviewMode,

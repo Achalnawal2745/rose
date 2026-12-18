@@ -8,7 +8,7 @@ const path = require("node:path");
 const { gzipSync } = require("node:zlib");
 const { Hotkey, parse, labels, conflict } = require("../app/hotkey");
 const { download } = require("../app/download");
-const { extract } = require("../app/connector");
+const { extract, extractAll } = require("../app/connector");
 const { OnDevice, ModelServer, model, total } = require("../app/on-device");
 const { trouble, unanswered } = require("../app/trouble");
 const { setOption } = require("../app/options");
@@ -276,4 +276,34 @@ test("a window can only store the settings it is meant to change", () => {
     ["setupStep", "../x"],
   ])
     assert.throws(() => setOption({}, name, value), undefined, name);
+});
+
+test("the ChatGPT connector arrives with its tool helper or not at all", async (t) => {
+  const dir = folder(t);
+  const archive = path.join(dir, "connector.tgz");
+  const codex = path.join(dir, "codex");
+  const host = path.join(dir, "codex-code-mode-host");
+  const files = [
+    ["package/vendor/bin/codex", codex],
+    ["package/vendor/bin/codex-code-mode-host", host],
+  ];
+  fs.writeFileSync(
+    archive,
+    tar([
+      ["package/vendor/bin/codex", Buffer.from("program")],
+      ["package/vendor/bin/codex-code-mode-host", Buffer.from("helper")],
+    ]),
+  );
+  await extractAll(archive, files);
+  assert.equal(fs.readFileSync(codex, "utf8"), "program");
+  assert.equal(fs.readFileSync(host, "utf8"), "helper");
+  // A package without the helper leaves nothing half installed.
+  fs.rmSync(codex);
+  fs.rmSync(host);
+  fs.writeFileSync(
+    archive,
+    tar([["package/vendor/bin/codex", Buffer.from("program")]]),
+  );
+  await assert.rejects(extractAll(archive, files), { kind: "changed" });
+  assert.deepEqual(fs.readdirSync(dir), ["connector.tgz"]);
 });

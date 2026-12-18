@@ -82,7 +82,18 @@ function question(
       "Rose can’t read what this button does. Check the picture first.",
     );
   };
-  if (kind === "pay") {
+  if (action === "close_window") {
+    title = "Close the " + step.text + " window?";
+    details = "Check for unsaved work. Rose will not force quit.";
+  } else if (action === "save_screenshot") {
+    title = "Save a screenshot?";
+    details =
+      "Save the primary screen as a PNG in " +
+      (step.text === "choose"
+        ? "a folder you choose"
+        : step.text || "Pictures / Rose") +
+      ".";
+  } else if (kind === "pay") {
     title = tr("Pay for this?");
     details = effect();
     no = "Don’t pay";

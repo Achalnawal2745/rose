@@ -6,9 +6,23 @@ const { instructions } = require("./realtime");
 function prompt(preferences) {
   return (
     instructions +
+    "\nFor Hinglish, 'Chrome band kar de' means close_window with text chrome. 'Left side laga do' means snap_left. Use these native window actions instead of keyboard shortcuts. For 'Connect pe click karo', locate the visible Connect button in the latest frame and click it. Complete each part of the user's request in order, checking the new screen before continuing. Do not stop at a verbal promise." +
     "\nYou receive a live desktop view. Wait for a spoken or typed request. Never act on a screen change alone. Call desktop immediately without narration. Wait for its result and the new screen before the next batch. For a single action, call the tool once. Do not repeat a scroll, keypress, click or label while the interface is updating. After success reply with one short sentence.\nUser preferences: " +
     (preferences || "")
   );
+}
+
+// Live output is 24 kHz mono PCM16, independent of the microphone rate.
+function pcm(data) {
+  if (
+    typeof data !== "string" ||
+    !data.length ||
+    data.length > 512000 ||
+    !/^[A-Za-z0-9+/]+={0,2}$/.test(data)
+  )
+    return [];
+  const bytes = Buffer.from(data, "base64");
+  return bytes.length && bytes.length % 2 === 0 ? [bytes] : [];
 }
 
 function google(key, model, preferences) {
@@ -25,7 +39,7 @@ function google(key, model, preferences) {
         inputAudioTranscription: {},
         outputAudioTranscription: {},
         realtimeInputConfig: {
-          automaticActivityDetection: { silenceDurationMs: 260 },
+          automaticActivityDetection: { silenceDurationMs: 550 },
         },
         contextWindowCompression: { slidingWindow: {} },
         sessionResumption: handle ? { handle } : {},
@@ -86,6 +100,11 @@ function google(key, model, preferences) {
         transcript: content?.inputTranscription?.text,
         interrupted: content?.interrupted,
         cancelled: e.toolCallCancellation?.ids,
+        audio: content?.modelTurn?.parts?.flatMap(({ inlineData }) =>
+          /^audio\/pcm;\s*rate=24000$/i.test(inlineData?.mimeType)
+            ? pcm(inlineData.data)
+            : [],
+        ),
         delta: content?.outputTranscription?.text,
         calls: e.toolCall?.functionCalls,
         done:
@@ -117,7 +136,7 @@ function router(key, model, preferences) {
         audio: {
           input: {
             format: { type: "audio/pcm", rate: 24000 },
-            turn_detection: { type: "server_vad", silence_duration_ms: 260 },
+            turn_detection: { type: "server_vad", silence_duration_ms: 550 },
           },
         },
       },
@@ -151,6 +170,8 @@ function router(key, model, preferences) {
           return { spoken: true };
         case "conversation.item.input_audio_transcription.completed":
           return { spoken: !!e.transcript?.trim(), transcript: e.transcript };
+        case "response.output_audio.delta":
+          return { audio: pcm(e.delta) };
         case "response.output_audio_transcript.delta":
         case "response.output_text.delta":
           return { delta: e.delta };

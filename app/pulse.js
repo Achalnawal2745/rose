@@ -2,6 +2,8 @@ const $ = (id) => document.getElementById(id);
 // What the card says for each kind of event.
 const looks = {
   voice: ["listen", "Listening"],
+  heard: ["listen", "Heard"],
+  missed: ["warn", "Didn’t catch that"],
   wake: ["listen", "Hey Rose"],
   step: ["work", "Working"],
   busy: ["work", "Working"],
@@ -35,6 +37,10 @@ function chime(kind) {
   const notes = {
     on: [659.25, 987.77],
     off: [783.99, 523.25],
+    complete: [523.25, 659.25],
+    // One note each, so neither sounds like starting or stopping.
+    mute: [392],
+    unmute: [659.25],
   }[kind] || [659.25, 987.77];
   const out = audio.createGain();
   out.gain.value = 0.16;

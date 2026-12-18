@@ -31,21 +31,32 @@ const builds = {
     "Jjm78BUZa0emHO1MzFsmj/8M+rsmyUWcBvBJwILosu0CIqCZ894YyxEAI7Z/8a7Eebd1RgUgLJ8yNPoKOhfxCA==",
   ],
 };
-const program = process.platform === "win32" ? "codex.exe" : "codex";
+const exe = process.platform === "win32" ? ".exe" : "";
+const program = "codex" + exe;
+// Codex runs every tool call, Rose's desktop function included, through
+// this helper. It must sit next to the program, or no tool call works.
+const host = "codex-code-mode-host" + exe;
 let folder = "";
 function useConnectorFolder(dir) {
   folder = dir;
 }
 const connectorPath = () => folder && path.join(folder, version, program);
+const hostPath = () => folder && path.join(folder, version, host);
+// A copy fetched before the helper was taken out is missing it.
+const connectorReady = () =>
+  Boolean(folder) &&
+  fs.existsSync(connectorPath()) &&
+  fs.existsSync(hostPath());
 
-// Reads one file out of a tar stream. Names in the archive never become
-// paths: anything but the expected program is skipped.
+// Reads the listed files out of a tar stream. Names in the archive never
+// become paths: anything but the expected programs is skipped.
 class Extract extends Writable {
-  constructor(wanted, output) {
+  // wanted maps each name in the archive to the file it is written to.
+  constructor(wanted) {
     super();
-    Object.assign(this, { wanted, output, rest: Buffer.alloc(0), left: 0 });
+    Object.assign(this, { wanted, rest: Buffer.alloc(0), left: 0 });
     this.padding = 0;
-    this.found = false;
+    this.found = new Set();
   }
   _write(chunk, _, done) {
     try {
@@ -66,7 +77,7 @@ class Extract extends Writable {
         if (!this.left && this.file != null) {
           fs.closeSync(this.file);
           this.file = null;
-          this.found = true;
+          this.found.add(this.name);
         }
         continue;
       }
@@ -88,8 +99,10 @@ class Extract extends Writable {
       const name = (prefix ? prefix + "/" : "") + text(0, 100);
       this.left = size;
       this.padding = (512 - (size % 512)) % 512;
-      if (name === this.wanted && ["0", "\0", ""].includes(text(156, 157)))
-        this.file = fs.openSync(this.output, "w", 0o755);
+      if (this.wanted.has(name) && ["0", "\0", ""].includes(text(156, 157))) {
+        this.name = name;
+        this.file = fs.openSync(this.wanted.get(name), "w", 0o755);
+      }
     }
     this.rest = data.length ? Buffer.from(data) : Buffer.alloc(0);
   }
@@ -98,18 +111,26 @@ class Extract extends Writable {
     done(error);
   }
 }
-async function extract(archive, name, output) {
-  const file = new Extract(name, output + ".new");
+// files: [name in the archive, output] pairs. Every one must be there.
+async function extractAll(archive, files) {
+  const file = new Extract(
+    new Map(files.map(([name, output]) => [name, output + ".new"])),
+  );
   await pipeline(fs.createReadStream(archive), createGunzip(), file);
-  if (!file.found) throw new DownloadError("changed");
-  fs.renameSync(output + ".new", output);
+  if (files.some(([name]) => !file.found.has(name))) {
+    for (const [, output] of files) fs.rmSync(output + ".new", { force: true });
+    throw new DownloadError("changed");
+  }
+  for (const [, output] of files) fs.renameSync(output + ".new", output);
 }
+const extract = (archive, name, output) =>
+  extractAll(archive, [[name, output]]);
 async function installConnector({ signal, progress, request } = {}) {
   const build = builds[process.platform + "-" + process.arch];
   if (!build || !folder) throw new DownloadError("failed");
   const [target, size, digest] = build;
   const output = connectorPath();
-  if (fs.existsSync(output)) return output;
+  if (connectorReady()) return output;
   const archive = path.join(folder, version, "connector.tgz");
   await download(
     {
@@ -122,7 +143,10 @@ async function installConnector({ signal, progress, request } = {}) {
     archive,
     { signal, progress, request },
   );
-  await extract(archive, `package/vendor/${target}/bin/${program}`, output);
+  await extractAll(archive, [
+    [`package/vendor/${target}/bin/${program}`, output],
+    [`package/vendor/${target}/bin/${host}`, hostPath()],
+  ]);
   fs.rmSync(archive, { force: true });
   // Earlier versions are no longer used.
   for (const name of fs.readdirSync(folder))
@@ -133,6 +157,8 @@ async function installConnector({ signal, progress, request } = {}) {
 module.exports = {
   useConnectorFolder,
   connectorPath,
+  connectorReady,
   installConnector,
   extract,
+  extractAll,
 };

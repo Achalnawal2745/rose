@@ -1,9 +1,15 @@
-const { BrowserWindow, ipcMain, app } = require("electron");
+const { BrowserWindow, ipcMain, app, shell } = require("electron");
 const path = require("node:path"),
   fs = require("node:fs"),
-  { spawn } = require("node:child_process");
+  { promisify } = require("node:util"),
+  { spawn, execFile } = require("node:child_process");
 
-const { translateCommand, search } = require("./rose-commands");
+const {
+  translateCommand,
+  search,
+  splitCommand,
+  followUp,
+} = require("./rose-commands");
 function chrome() {
   for (const key of ["ProgramFiles", "ProgramFiles(x86)", "LOCALAPPDATA"]) {
     const root = process.env[key];
@@ -18,6 +24,34 @@ function chrome() {
     if (fs.existsSync(exe)) return exe;
   }
   throw Error("Chrome installation not found.");
+}
+// Open a page in Chrome and say where it opened. chrome() only knows the
+// Windows install folders. macOS finds Chrome by name, and without Chrome the
+// page opens in the default browser, as it does on Linux.
+async function openPage(url, platform = process.platform) {
+  if (platform === "win32") {
+    await new Promise((resolve, reject) => {
+      const child = spawn(chrome(), ["--new-tab", url], {
+        stdio: "ignore",
+        detached: true,
+      });
+      child.once("error", reject);
+      child.once("spawn", () => {
+        child.unref();
+        resolve();
+      });
+    });
+    return "Chrome";
+  }
+  if (platform === "darwin")
+    try {
+      await promisify(execFile)("/usr/bin/open", ["-a", "Google Chrome", url]);
+      return "Chrome";
+    } catch {
+      // Chrome isn't installed. The default browser will do.
+    }
+  await shell.openExternal(url);
+  return "your browser";
 }
 // PowerShell can't read scripts inside the app archive. They ship unpacked.
 const script = (name) =>
@@ -117,15 +151,25 @@ function start(adapter) {
           standby();
           return;
         }
+        // Heard without enough confidence: never run it. Stop still stops.
+        if (line.startsWith("UNSURE ")) {
+          const doubt = session.doubt(line.slice(7));
+          if (doubt === "stop") {
+            chime("off");
+            halt();
+          } else if (doubt)
+            notify("wake", "Did you say “" + doubt + "”? Say it again.");
+          return;
+        }
         if (!line.startsWith("HEARD ")) return;
-        const cmd = session.hear(line.slice(6));
+        const cmd = session.hear(line.slice(6), Date.now(), cloud);
         if (!cmd) return;
         if (cmd === "stop") {
           chime("off");
           halt();
           return;
         }
-        if (cloud && cmd !== "wake") return;
+        const startLive = cloud && cmd === "wake";
         clearTimeout(idle);
         if (cmd === "sleep") {
           chime("off");
@@ -134,7 +178,7 @@ function start(adapter) {
           return;
         }
         chime("on");
-        wakeState = "awake";
+        wakeState = cloud ? "armed" : "awake";
         idle = setTimeout(standby, 30000);
         if (cmd === "help") {
           notify(
@@ -153,7 +197,7 @@ function start(adapter) {
         }
         const token = ++generation;
         pending = true;
-        if (cloud) {
+        if (startLive) {
           disableWake();
           notify(
             "wake",
@@ -277,6 +321,7 @@ function start(adapter) {
   const notify = (kind, text = "") => {
     if (kind === "voice" || kind === "stop") disableWake();
     if (kind === "voice") chime("on");
+    if (kind === "mute" || kind === "unmute") chime(kind);
     if (kind === "ended") {
       chime("off");
       // Hands-free: listen for Hey Rose again once the AI voice session ends.
@@ -302,6 +347,8 @@ function start(adapter) {
       !w.isFocused() &&
       [
         "voice",
+        "heard",
+        "missed",
         "wake",
         "step",
         "busy",
@@ -377,7 +424,7 @@ function start(adapter) {
           !adapter.state().active &&
           resumeToken === generation
         )
-          enableWake(false);
+          enableWake(wakeMode === "live");
         return;
       }
       if (text)
@@ -451,13 +498,14 @@ function start(adapter) {
   }
   let lastSite,
     expires = 0;
-  async function web(text) {
+  async function web(text, chained = false) {
     const dest = search(text, Date.now() < expires ? lastSite : undefined);
     if (!dest) return false;
     if (openingPage || adapter.state().active) {
       notify("error", "Finish the current task first.");
-      return true;
+      return "blocked";
     }
+    if (!chained) adapter.dropChain?.();
     if (dest === "query") {
       show();
       w.webContents.send(
@@ -468,35 +516,32 @@ function start(adapter) {
         "error",
         "Enter your search after the site name, then press Send.",
       );
-      return true;
+      return "blocked";
     }
     const id = generation;
     openingPage = true;
+    adapter.webCommand?.();
     try {
-      await new Promise((resolve, reject) => {
-        const child = spawn(chrome(), ["--new-tab", dest], {
-          stdio: "ignore",
-          detached: true,
-        });
-        child.once("error", reject);
-        child.once("spawn", () => {
-          child.unref();
-          resolve();
-        });
-      });
+      // The site is open already: use that tab instead of a new one.
+      const reused = await adapter.reusePage?.(dest);
+      if (id !== generation) return "blocked";
+      const where = reused ? "the tab that was open" : await openPage(dest);
       if (id === generation) {
+        adapter.opened?.(dest, where);
         lastSite = dest.startsWith("https://www.youtube.com/")
           ? "youtube"
           : "google";
         expires = Date.now() + 120000;
-        notify("done", "Opened " + lastSite + " in Chrome");
+        notify("done", "Opened " + lastSite + " in " + where);
+        return "opened";
       }
     } catch {
-      notify("error", "Chrome could not open. Check your Chrome installation.");
+      if (id === generation)
+        notify("error", "Browser action interrupted. Check the active window.");
     } finally {
       openingPage = false;
     }
-    return true;
+    return "blocked";
   }
   ipcMain.handle("rose:action", async (e, op, data) => {
     if (
@@ -506,6 +551,28 @@ function start(adapter) {
     )
       return;
     if (op === "state") return state();
+    if (
+      [
+        "chooseFile",
+        "showFile",
+        "forgetFile",
+        "routine",
+        "spaceShortcuts",
+        "shareDesktop",
+      ].includes(op)
+    ) {
+      if (!w.isFocused() || adapter.state().active || occupied())
+        return "Stop the current task first.";
+      await adapter.taskSetting(op, data, w);
+      return state();
+    }
+    if (op === "scan" || op === "install" || op === "daily") {
+      if (op === "daily" && typeof data === "boolean") adapter.daily(data);
+      if (op === "scan") await adapter.scan();
+      if (op === "install" && typeof data === "string")
+        await adapter.install(data);
+      return state();
+    }
     if (op === "theme" && themes.includes(data)) {
       nativeTheme.themeSource = data;
       fs.writeFileSync(themePath, data);
@@ -518,6 +585,10 @@ function start(adapter) {
         chimed = 0;
         chime("on");
       }
+      return state();
+    }
+    if (op === "liveReplies" && typeof data === "boolean" && w.isFocused()) {
+      adapter.liveReplies?.(data);
       return state();
     }
     if (op === "speak") {
@@ -540,6 +611,13 @@ function start(adapter) {
     )
       return halt();
     if (op === "quit") return app.quit();
+    if (
+      op === "send" &&
+      typeof data === "string" &&
+      data.length <= 1500 &&
+      adapter.queueFollowUp?.(data)
+    )
+      return;
     if (openingPage || lab || dictation || pending || adapter.state().active)
       return "Stop the current task first.";
     if (op === "wake") {
@@ -629,6 +707,12 @@ function start(adapter) {
           ? "Voice requested"
           : "Command submitted",
     );
+    // Keep foreground permission until Windows has activated the chosen app.
+    // Minimizing first can hand the keyboard to an unrelated window.
+    if (op === "send" && adapter.directOpen?.(text)) {
+      await adapter.dispatch(op, text);
+      return;
+    }
     w.minimize();
     await new Promise((r) => setTimeout(r, 360));
     if (id === generation && !w.isDestroyed()) await adapter.dispatch(op, text);
@@ -642,10 +726,27 @@ function start(adapter) {
     app.quit();
   });
   w.once("ready-to-show", () => {
-    show();
+    if (!adapter.hidden) show();
     notify("ready", "Windows controller ready");
   });
   w.loadFile(path.join(__dirname, "rose.html"));
-  return { notify, show, speakReply, web, window: w };
+  const occupied = () =>
+    !!(openingPage || lab || dictation || pending || speaker);
+  return {
+    notify,
+    show,
+    speakReply,
+    web,
+    window: w,
+    occupied,
+    acknowledge: () => chime("complete"),
+  };
 }
-module.exports = { start, translateCommand, search, chrome };
+module.exports = {
+  start,
+  translateCommand,
+  search,
+  splitCommand,
+  followUp,
+  chrome,
+};

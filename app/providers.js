@@ -173,13 +173,9 @@ function saveConfig(config, prefs, storage, env = process.env) {
     throw Error("Use a locally installed model.");
   if (liveModels[id] && !liveModels[id].includes(model))
     throw Error("Select a supported Gemini Live model.");
-  // Settings resubmits the previous approval level on every save. A new
-  // connection or custom API root must not inherit it silently.
+  // The approval level belongs to the person, not to the AI. Switching AI
+  // keeps it, so hands-free stays hands-free.
   const customRoot = id === "custom" ? normalizeBaseUrl(prefs.baseUrl) : null;
-  const connectionChanged =
-    !!config.provider &&
-    (id !== config.provider ||
-      (id === "custom" && customRoot !== config.customBaseUrl));
   const next = {
     ...config,
     provider: id,
@@ -187,7 +183,9 @@ function saveConfig(config, prefs, storage, env = process.env) {
     slow: !!prefs.slow,
     reviewMode: reviewModes.includes(prefs.reviewMode)
       ? prefs.reviewMode
-      : reviewLevel(config),
+      : reviewModes.includes(config.reviewMode)
+        ? config.reviewMode
+        : "never",
     shareControls: id !== "minicpm" && prefs.shareControls === true,
     localVoice:
       id === "chatgpt" && typeof prefs.localVoice === "boolean"
@@ -207,8 +205,6 @@ function saveConfig(config, prefs, storage, env = process.env) {
         ? prefs.autoListen
         : config.autoListen,
   };
-  if (connectionChanged && ["clicks", "never"].includes(next.reviewMode))
-    next.reviewMode = "matters";
   if (id === "custom") {
     next.customBaseUrl = customRoot;
     if (config.customBaseUrl !== next.customBaseUrl) {
@@ -310,7 +306,12 @@ function routerModels(data) {
       (a, b) => Number(b.audio) - Number(a.audio) || a.id.localeCompare(b.id),
     );
 }
+// Keep existing choices, including explicit opt-outs from older versions.
+function sharesControls(config, id) {
+  return id !== "minicpm" && config.shareControls === true;
+}
 module.exports = {
+  sharesControls,
   takeProviderEnvironment,
   availableKey,
   modelSettings,
