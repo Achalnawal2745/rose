@@ -23,8 +23,8 @@ use windows::Win32::UI::HiDpi::{
     DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetProcessDpiAwarenessContext,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    GetForegroundWindow, GetWindowRect, GetWindowThreadProcessId, IsIconic, IsWindowVisible,
-    WindowFromPoint,
+    GA_ROOT, GetAncestor, GetForegroundWindow, GetWindowRect, GetWindowThreadProcessId, IsIconic,
+    IsWindowVisible, WindowFromPoint,
 };
 
 use crate::protocol::{
@@ -222,9 +222,11 @@ impl ActiveView {
         {
             return false;
         }
-        // SAFETY: WindowFromPoint + pid check prevents reading covered windows.
+        // SAFETY: WindowFromPoint + pid/root-ancestor check allows UWP child CoreWindows (e.g. Calculator)
+        // while rejecting pixels covered by another app's window.
         let hit = unsafe { WindowFromPoint(POINT { x, y }) };
-        !hit.0.is_null() && pid_of(hit) == self.owner_pid
+        !hit.0.is_null()
+            && (pid_of(hit) == self.owner_pid || unsafe { GetAncestor(hit, GA_ROOT) } == self.hwnd)
     }
 
     fn has_toggle(el: &IUIAutomationElement) -> bool {

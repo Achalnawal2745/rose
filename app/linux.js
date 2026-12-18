@@ -62,6 +62,10 @@ const symbols = {
   "/": "slash",
   "[": "bracketleft",
   "]": "bracketright",
+  multiply: "KP_Multiply",
+  add: "KP_Add",
+  subtract: "KP_Subtract",
+  divide: "KP_Divide",
 };
 const modifiers = {
   ctrl: "ctrl",
