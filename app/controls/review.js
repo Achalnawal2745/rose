@@ -8,6 +8,7 @@ const {
 } = require("electron");
 const { question } = require("./question");
 const { everywhere } = require("../visibility");
+const logger = require("../logger");
 
 // Compare the same patch of the proposed and current view. This catches a
 // moving target even when the app offers no usable accessibility metadata.
@@ -149,9 +150,12 @@ function approve(
   return new Promise((resolve) => {
     const { workArea } = display || screen.getPrimaryDisplay();
     const { x, y, height } = workArea;
-    // Drop down from the bar, so the question looks like part of it.
+    // Place right below the bar so the approval dialog is never covered by it.
     const center = anchor?.center ?? x + workArea.width / 2;
-    const top = anchor?.top ?? y + 7;
+    const top = anchor ? anchor.top + 48 : y + 7;
+    const panelX = Math.round(
+      Math.max(x, Math.min(center - width / 2, x + workArea.width - width)),
+    );
     const panel = new BrowserWindow({
       focusable: false,
       frame: false,
@@ -163,9 +167,7 @@ function approve(
       alwaysOnTop: true,
       width,
       height: 200,
-      x: Math.round(
-        Math.max(x, Math.min(center - width / 2, x + workArea.width - width)),
-      ),
+      x: panelX,
       y: Math.round(top),
       webPreferences: {
         sandbox: true,
@@ -201,15 +203,19 @@ function approve(
         height - 24,
         Math.max(120, Number.isFinite(size) ? Math.ceil(size) : 200),
       );
+      const panelY = Math.round(Math.max(y, Math.min(top, y + height - tall)));
       panel.setBounds({
-        ...panel.getBounds(),
+        x: panelX,
+        y: panelY,
         width,
         height: tall,
-        y: Math.round(Math.max(y, Math.min(top, y + height - tall))),
       });
       onVisible?.(true);
+      panel.setAlwaysOnTop(true, "pop-up-menu");
       panel.showInactive();
+      panel.moveTop?.();
       ready = performance.now();
+      logger.info("review", `shown title="${words.title}" bounds=${panelX},${panelY} ${width}x${tall}`);
       registered =
         globalKeys &&
         globalShortcut.register(shortcut, () => {
@@ -254,14 +260,20 @@ function approve(
     ipcMain.on("opensky:review", respond);
     ipcMain.on("opensky:painted", painted);
     ipcMain.on("opensky:read", reached);
-    panel.webContents.once("preload-error", cancel);
+    panel.webContents.once("preload-error", (_, err) => {
+      logger.error("review", "preload-error: " + (err?.message || err));
+      cancel();
+    });
     panel.on("closed", cancel);
-    panel.webContents.once("render-process-gone", cancel);
+    panel.webContents.once("render-process-gone", (_, details) => {
+      logger.error("review", "renderer-gone: " + details?.reason);
+      cancel();
+    });
     panel.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
     panel.webContents.on("will-navigate", (e) => e.preventDefault());
-    panel.setContentProtection(true);
-    panel.setAlwaysOnTop(true, "floating");
+    panel.setAlwaysOnTop(true, "pop-up-menu");
     everywhere(panel);
+    logger.info("review", `opening title="${words.title}"`);
     panel
       .loadFile(path.join(__dirname, "review.html"))
       .then(() => {

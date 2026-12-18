@@ -2463,10 +2463,10 @@ else
     if (whisper) config = { localVoice: true, ...config };
     if (!waylandOnly)
       config = {
-        slow: true,
+        slow: false,
         ...config,
         onboarded: true,
-        reviewMode: config.reviewMode || "all",
+        reviewMode: config.reviewMode || "matters",
         automaticUpdates: false,
       };
     session.defaultSession.setDisplayMediaRequestHandler((req, callback) => {
