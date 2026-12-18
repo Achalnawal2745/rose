@@ -152,11 +152,11 @@
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/AryaBandhu/rose.git"
+    "url": "git+https://github.com/Achalnawal2745/rosee.git"
   },
-  "homepage": "https://github.com/AryaBandhu/rose",
+  "homepage": "https://github.com/Achalnawal2745/rosee",
   "bugs": {
-    "url": "https://github.com/AryaBandhu/rose/issues"
+    "url": "https://github.com/Achalnawal2745/rosee/issues"
   },
   "engines": {
     "node": ">=22.13.0"
