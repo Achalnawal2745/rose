@@ -18,7 +18,7 @@ function verifySources(archive, project, external = []) {
     }
   }
 
-  // Linux installs the app icon and Omarchy config beside the archive.
+  // Linux installs the app icon beside the archive.
   for (const file of external) {
     const output = join(dirname(archive), file);
     if (

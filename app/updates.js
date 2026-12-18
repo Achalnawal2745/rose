@@ -115,7 +115,7 @@ function installsItself({
 class Updates {
   constructor({
     tr = (text, values) =>
-      translate("en", text, values).replaceAll("Opensky", "Rose"),
+      translate("en", text, values).replaceAll("Rose", "Rose"),
     app,
     ask,
     shell,
@@ -236,7 +236,7 @@ class Updates {
       this.offer = null;
       if (!update) {
         await this.confirm(
-          this.tr("Opensky is up to date"),
+          this.tr("Rose is up to date"),
           this.tr(
             "You’re running {version}. No newer compatible download is available.",
             { version: this.current },
@@ -250,7 +250,7 @@ class Updates {
           update.automatic &&
           (this.platform !== "linux" || !!process.env.APPIMAGE);
         const accept = await this.confirm(
-          this.tr("Opensky {version} is available", {
+          this.tr("Rose {version} is available", {
             version: update.version,
           }),
           this.tr(
@@ -270,12 +270,12 @@ class Updates {
         return await this.confirm(
           this.tr("Update downloaded"),
           this.tr(
-            "Stop what Opensky is doing, then check for updates again to restart.",
+            "Stop what Rose is doing, then check for updates again to restart.",
           ),
         );
       if (
         await this.confirm(
-          this.tr("Opensky {version} is ready", { version: update.version }),
+          this.tr("Rose {version} is ready", { version: update.version }),
           this.tr("It restarts in a few seconds and keeps your settings."),
           "Restart",
         )
@@ -316,7 +316,7 @@ class Updates {
   }
   report(percent) {
     this.percent = percent;
-    const text = this.tr("Getting Opensky {version}", {
+    const text = this.tr("Getting Rose {version}", {
       version: this.getting,
     });
     if (this.quiet) this.progress(text);

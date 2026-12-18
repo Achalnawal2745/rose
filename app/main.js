@@ -153,7 +153,7 @@ const {
 const { language, translate } = require("./i18n");
 let locale = "en";
 const tr = (text, values) =>
-  translate(locale, text, values).replaceAll("Opensky", "Rose");
+  translate(locale, text, values).replaceAll("Rose", "Rose");
 const rose = require("./rose");
 let hub;
 let visibility, toBar;
@@ -212,7 +212,7 @@ const shortcuts = new LocalCommands();
 const compositor = Boolean(driver.hypr || driver.gnome);
 if (compositor) app.commandLine.appendSwitch("ozone-platform", "x11");
 // Electron selects Wayland or X11 before running this file. Let the GNOME
-// relaunch pass the original environment to Opensky itself, once.
+// relaunch pass the original environment to Rose itself, once.
 const relaunch =
   driver.gnome &&
   !process.argv.includes("--stop") &&
@@ -537,7 +537,7 @@ function tellNews() {
   if (quietOpen) return void (quietOpen = false);
   if (config.asksLess === false)
     return ui("offer", {
-      title: tr("Opensky asks less now"),
+      title: tr("Rose asks less now"),
       text: tr(
         "It checks with you only when it matters, like before paying or deleting. You can go back to approving every step.",
       ),
@@ -549,13 +549,13 @@ function tellNews() {
     return ui("offer", {
       ...(updates.installs()
         ? {
-            title: tr("Opensky keeps itself up to date"),
+            title: tr("Rose keeps itself up to date"),
             text: tr(
               "Once a day, it gets new versions from GitHub and installs them when you quit. GitHub sees your internet address, but nothing you say or do.",
             ),
           }
         : {
-            title: tr("Opensky checks for updates"),
+            title: tr("Rose checks for updates"),
             text: tr(
               "Once a day, it asks GitHub if there’s a new version. GitHub sees your internet address, but nothing you say or do.",
             ),
@@ -570,12 +570,12 @@ function tellNews() {
   ui("offer", {
     ...(updates.ready
       ? {
-          title: tr("Opensky {version} is ready", { version }),
+          title: tr("Rose {version} is ready", { version }),
           text: tr("It restarts in a few seconds and keeps your settings."),
           right: { label: tr("Restart"), act: "update:restart" },
         }
       : {
-          title: tr("Opensky {version} is available", { version }),
+          title: tr("Rose {version} is available", { version }),
           text: tr("This copy can’t update itself. Download the new one."),
           right: { label: tr("View release"), act: "update:page" },
         }),
@@ -690,7 +690,7 @@ function refreshSettings() {
   ui("prefs", data);
   setup?.send("prefs", data);
 }
-// Handlers answer only Opensky's own bar and setup window, never a frame
+// Handlers answer only Rose's own bar and setup window, never a frame
 // inside them.
 const ours = (event) =>
   setup?.owns(event) ||
@@ -716,11 +716,11 @@ handle("startAtLogin", (enabled) => {
 handle("openLink", (address) => {
   const url = URL.parse(address);
   if (url?.protocol !== "https:" || url.username || url.password)
-    throw Error("Opensky only opens secure web addresses.");
+    throw Error("Rose only opens secure web addresses.");
   return shell.openExternal(url.href);
 });
 handle("openSetup", (step) => setup.open(step));
-// Setup reports where it is. Once somebody reaches the practice, Opensky is
+// Setup reports where it is. Once somebody reaches the practice, Rose is
 // ready to use, so closing the window there doesn't start it over next time.
 const onboard = (next) => ({
   ...next,
@@ -777,7 +777,7 @@ handle("connector", async () => {
         {
           space: "There isn’t enough free space for the ChatGPT connector.",
           changed:
-            "The ChatGPT connector didn’t arrive intact, so Opensky threw it away. Try again.",
+            "The ChatGPT connector didn’t arrive intact, so Rose threw it away. Try again.",
         }[error.kind] ||
           "The ChatGPT connector couldn’t be downloaded. Check your internet connection.",
       );
@@ -829,7 +829,7 @@ handle("connect", async (choice) => {
     await checkKey(connection, model, secret).catch((error) => {
       throw error.text ? Error(tr(error.text, error.values)) : error;
     });
-  // Speech stays here whenever Opensky brings its own speech server.
+  // Speech stays here whenever Rose brings its own speech server.
   next.routerAudio =
     connection === "openrouter" &&
     !whisper &&
@@ -843,7 +843,7 @@ handle("connect", async (choice) => {
   // “Never ask” was a choice for the AI they had. Say that it ended.
   if (next.reviewMode !== before)
     end("notice", {
-      title: tr("Opensky asks again"),
+      title: tr("Rose asks again"),
       text: tr(
         "You switched AI, so it checks with you before anything that matters.",
       ),
@@ -954,7 +954,7 @@ handle("testAccess", async () => {
   if (driver.gnome) await testSharing();
   const frame = await media("frame");
   const image = nativeImage.createFromDataURL(frame);
-  if (image.isEmpty()) throw Error("Opensky couldn’t see the screen.");
+  if (image.isEmpty()) throw Error("Rose couldn’t see the screen.");
   if (!busy && !voice) ui("release");
   const state = permissionState();
   if (config.voice !== false && !hearsDirectly() && !linux)
@@ -1179,8 +1179,8 @@ function stop(message = "") {
 }
 function listeningTip() {
   return liveModels[provider()] || provider() === "minicpm"
-    ? tr("Opensky · Sharing screen and microphone")
-    : tr("Opensky · Listening");
+    ? tr("Rose · Sharing screen and microphone")
+    : tr("Rose · Listening");
 }
 function finish(message, kind = "done") {
   // Hands-free: the model already heard that nothing changed and answered.
@@ -1968,7 +1968,7 @@ function connect() {
   let settled;
   function prepare() {
     if (!reviewing() && visibility.park()) {
-      presence?.setToolTip(voice ? listeningTip() : tr("Opensky · Working"));
+      presence?.setToolTip(voice ? listeningTip() : tr("Rose · Working"));
       settled = delay(55);
     }
   }
@@ -2133,7 +2133,7 @@ async function startListening(requested, automatic) {
   }
   if (!hearsDirectly() && !whisperLanguage(config.language))
     throw Error(
-      "Opensky can’t turn this language into text on this computer yet. Type instead, or choose another language.",
+      "Rose can’t turn this language into text on this computer yet. Type instead, or choose another language.",
     );
   if (mac)
     await requestMicrophone(systemPreferences, null).catch((error) => {
@@ -2263,7 +2263,7 @@ async function waylandCommand(event, input) {
       else mark(step);
     } else {
       if (previous?.error) throw previous.error;
-      if (!previous) throw Error("Focus a window before opening Opensky.");
+      if (!previous) throw Error("Focus a window before opening Rose.");
       await wayland.send(step, previous, guard.signal, () => {
         if (!bar.isFocused() || !previous)
           throw Error("Paused · The target changed. Ask again.");

@@ -6,18 +6,14 @@
 
 **Bolo. Rose kar dega.**
 
-*Hands-free desktop voice & vision assistant for **Windows** and **macOS** in **Hindi, English, and Hinglish** — powered by a persistent native **Rust (`rose-win.exe`)** Windows engine and an **Electron** overlay UI.*
+A hands-free voice and vision assistant for your desktop. Tell Rose what you
+want in Hindi, English or Hinglish, and it looks at your screen, moves its own
+pointer and does it.
 
 [![Build Windows Test Build](https://github.com/Achalnawal2745/rose/actions/workflows/build.yml/badge.svg)](https://github.com/Achalnawal2745/rose/actions/workflows/build.yml)
-[![Releases](https://img.shields.io/badge/GitHub-Releases-111111?style=for-the-badge&logo=github&logoColor=white)](https://github.com/Achalnawal2745/rose/releases)
-[![Rust + Electron](https://img.shields.io/badge/Engine-Rust%20%2B%20Electron-e11d48?style=for-the-badge&logo=rust&logoColor=white)](#-rust--electron-architecture)
-[![Author](https://img.shields.io/badge/Created%20by-Achal%20Nawal-f43f5e?style=for-the-badge&logo=github&logoColor=white)](https://github.com/Achalnawal2745)
-
-<br />
-
-[📥 **Download**](#-download--install) · [🗺️ **Architecture**](#-rust--electron-architecture) · [⚡ **Commands**](#-instant-offline-commands--voice-grammar) · [🔒 **Privacy & Safety**](#-privacy-app-lock-notes--safety-guard) · [🎙️ **Hey Rose & Duplex**](#️-voice-wake-word--live-duplex-barge-in) · [🎨 **Overlay**](#-visual-coaching-overlay) · [🛠️ **FAQ**](#-interactive-troubleshooting-faq) · [🧑‍💻 **Build**](#-build-from-source)
-
-<br />
+[![Tests](https://github.com/Achalnawal2745/rose/actions/workflows/test.yml/badge.svg)](https://github.com/Achalnawal2745/rose/actions/workflows/test.yml)
+[![Latest release](https://img.shields.io/github/v/release/Achalnawal2745/rose?include_prereleases)](https://github.com/Achalnawal2745/rose/releases)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
 <img src="media/hero.png" alt="Rose dashboard, floating bar and custom pointer" />
 
@@ -25,241 +21,257 @@
 
 ---
 
-## 📥 Download & Install
+## What Rose does
 
-- **Latest automatic Windows test builds (every push to `main`):** Open [**Actions → Build Windows Test Build**](https://github.com/Achalnawal2745/rose/actions/workflows/build.yml), select the latest green run, and under **Artifacts** download:
-  - **`Rose-Windows-Installer`** — `Rose-*-win-x64-Setup.exe` + `SHA256SUMS.txt`
-  - **`Rose-Windows-Portable`** — `Rose-*-win-x64.zip` + `SHA256SUMS.txt`
-- **Tagged official releases (`v*`):** Available on the [**Releases page**](https://github.com/Achalnawal2745/rose/releases) for Windows (`Setup.exe` / `.zip`) and macOS Apple Silicon (`.dmg`).
+You press **Ctrl+Space** (or say "Hey Rose"), and say or type something like
+_"open downloads"_, _"scroll down 2 pages"_, _"youtube kholo"_ or _"click the
+Send button"_. Simple commands run instantly on your computer with no AI call.
+Anything that needs understanding goes to the AI provider you picked, together
+with a fresh picture of your screen. Rose then acts step by step and stops to
+ask before anything risky.
 
-<details>
-<summary><b>🔐 First Launch, Chrome "Dangerous download blocked" &amp; SHA-256 Verification (Click to expand)</b></summary>
+- **Three languages out of the box.** Understands _"neeche karo"_, _"2 pe click
+  karo"_ and _"scroll down 2 pages"_ alike. Settings offers 186 languages in all
+  for speech and replies.
+- **Its own pointer.** Rose glides a separate pointer to the target and only
+  borrows your real cursor for the click, so moving your mouse never fights it.
+- **Instant offline commands.** Opening apps and folders, scrolling by pages,
+  browser shortcuts (find, reload, back, tabs, zoom) and "again" repeats cost no
+  tokens and have no network delay.
+- **Number labels.** Say "show numbers" and every clickable control gets a
+  number. Say "click 7".
+- **Visual coaching.** Rose can draw boxes, arrows, numbered steps and notes on
+  your screen to show you where to click instead of clicking for you.
+- **Saved workflows.** Save a sequence of steps by typing in the bar, then list
+  or run it by voice or text, with your own value if it takes one ("run workflow
+  sample with Apples").
+- **Barge-in.** Talk over Rose, or say "stop" or "ruko", and it stops speaking
+  and acting.
+- **Your choice of AI.** Cloud providers, a gateway of your own, or a model
+  running on your machine. See [AI connections](#ai-connections).
 
-Windows builds do not carry a commercial Authenticode certificate yet, so browsers and SmartScreen may prompt on first download/run:
+## Platforms
 
-1. **If Chrome blocks `Rose-Windows-Portable.zip` or `Setup.exe`:**
-   - Press `Ctrl + J` (or click the `>` chevron next to the blocked download) → **Keep dangerous file** → **Keep anyway**.
-   - Or download cleanly via GitHub CLI in PowerShell:
-     ```powershell
-     gh run download --repo Achalnawal2745/rose
-     ```
-2. **Verify file integrity with `SHA256SUMS.txt`:**
+| Platform                      | Status                                                                                                       |
+| ----------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| Windows 10 and 11 (x64)       | Main platform. Installer and portable zip. Includes the Rust helper for fast, reliable control and capture.  |
+| macOS (Apple silicon)         | DMG on the Releases page. Ad-hoc signed, not notarized.                                                      |
+| Linux (GNOME, X11 or Wayland) | Experimental. Runs from source or with `npm run dist:linux`. No published builds. Uses small Python helpers. |
+
+## Install
+
+### Windows
+
+1. Open the [Releases page](https://github.com/Achalnawal2745/rose/releases)
+   and download `Rose-Windows-Setup.exe` (installer) or
+   `Rose-Windows-Portable.zip`.
+2. Every push to `main` also produces a test build. Open
+   [Actions → Build Windows Test Build](https://github.com/Achalnawal2745/rose/actions/workflows/build.yml),
+   pick the latest green run and download `Rose-Windows-Installer` or
+   `Rose-Windows-Portable` from **Artifacts**.
+3. Optional: check the download against `SHA256SUMS.txt`.
+
    ```powershell
-   Get-FileHash .\Rose-0.5.0-win-x64.zip -Algorithm SHA256
+   Get-FileHash .\Rose-Windows-Setup.exe -Algorithm SHA256
    Get-Content .\SHA256SUMS.txt
    ```
-3. **Windows SmartScreen:** Click **More info → Run anyway** after verifying the hash. Allow **Microphone** access under **Windows Settings → Privacy & security → Microphone** (including desktop apps).
-4. **macOS:** Move **Rose** into **Applications** and grant **Microphone**, **Screen Recording**, and **Accessibility** when prompted.
 
-</details>
+4. Run it. Windows builds are not signed with a commercial certificate yet, so
+   SmartScreen may warn you. Choose **More info → Run anyway** once you have
+   checked the hash. Chrome may also block the download. Press `Ctrl+J`, then
+   **Keep** the file.
+5. Allow microphone access under **Settings → Privacy & security →
+   Microphone**, including **Let desktop apps access your microphone**.
 
----
+### macOS
 
-## ✨ Highlights at a Glance
+1. Download `Rose-Mac-AppleSilicon.dmg` from the Releases page and drag **Rose**
+   into **Applications**.
+2. The app is not notarized, so macOS blocks it the first time. Open it once,
+   then choose **Open Anyway** under **System Settings → Privacy & Security**.
+3. Grant **Microphone**, **Screen Recording** and **Accessibility** when asked.
+   Rose cannot see or control anything without them.
 
-| Capability | What Rose Does | Where It Runs |
-| :--- | :--- | :--- |
-| **Own Virtual Pointer** | Glides Rose's pointer to targets and borrows the cursor only at click time — moving your mouse never fights you | Electron Overlay + `koffi` |
-| **Persistent Native Rust Helper** | Keeps one `rose-win.exe` daemon open for instant UIA snapshots, direct `ValuePattern.SetValue`, and `PostMessageW` | Rust (`native/rose-win`) |
-| **GPU Capture + Changed-Frame Skip** | Hardware `D3D11` + `WIC` JPEG capture with persistent `GraphicsCaptureSession` and SHA-256 unchanged-frame skip | Rust (`capture.rs`) |
-| **Instant Offline Grammar** | Opens apps, scrolls by pages/notches, repeats (`again`, `another page`), runs browser shortcuts (`find`, `reload`, `back`) with 0 AI latency | Local JS (`shortcuts.js`) |
-| **Hindi / English / Hinglish** | Understands *"youtube kholo"*, *"neeche karo"*, *"2 pe click karo"*, *"scroll down 2 pages"*, and replies naturally | Local + Cloud AI |
-| **Full-Duplex Live Barge-In** | Interrupt Rose mid-sentence or mid-action simply by speaking over it or saying `"stop"` / `"ruko"` | `gemini-live-duplex-1` |
-| **Private App Lock & Per-App Notes** | Lock vision + clicks to one app, exclude Slack/Discord, and attach custom AI rules per foreground app | Rust + Electron |
-| **Human-Input Safety & Redaction** | Pauses if you hold `Ctrl/Shift/Alt/Win`, releases held keys on Esc/Stop, and scrubs API keys from logs & UI errors | `input.rs` + `redact.js` |
+### First run
 
----
+A short setup window walks you through choosing an AI provider, pasting its API
+key and granting the system permissions. Your key is encrypted with your
+operating system's secure storage and is only ever sent to the provider you
+chose. Rose can also check GitHub for a newer release from its menu.
 
-## 🗺️ Rust + Electron Architecture
+## Using Rose
 
-```mermaid
-flowchart LR
-    U["User: Voice (Hey Rose) / Floating Bar (Ctrl+Space)"] --> G["Offline Grammar & Shortcuts (0ms)"]
-    G -->|Match| E["Local Action Executor"]
-    G -->|Needs Vision / Reasoning| AI["AI Provider (Gemini Live Duplex / OpenAI / Local)"]
-    AI --> RED["Credential Redactor & Approval Guard"]
-    RED --> E
-    E --> OS["Electron Overlay + koffi SendInput (15ms Win11 pacing)"]
-    E --> RW["Persistent Rust Daemon: rose-win.exe"]
-    RW --> UIA["Windows UIA Tree + ValuePattern.SetValue + PostMessageW"]
-    RW --> WGC["D3D11 + WIC Capture (Persistent Session + Hash Skip)"]
-    RW --> PRIV["DWMWA_CLOAKED Filter + Private App Lock + Key Guard"]
+| To do this                               | Do this                                                                                 |
+| ---------------------------------------- | --------------------------------------------------------------------------------------- |
+| Open the command bar                     | `Ctrl+Space` (`⌃Space` on Mac). Falls back to `Alt+Space` or `Ctrl+Alt+Space` if taken. |
+| Talk to Rose                             | Open the bar and speak, or turn on "Hey Rose" in the dashboard.                         |
+| Stop everything                          | Press `Esc` or the Stop button. Say "stop" or "ruko" while it speaks.                   |
+| Change how often Rose asks before acting | Settings → **Ask before**                                                               |
+
+### Commands that run instantly
+
+These match on your computer and never reach the cloud. A leading "Hey Rose"
+is optional.
+
+```text
+open chrome            open downloads          open notepad       open settings
+scroll down 2 pages    scroll up half a page   scroll down 5 lines
+again                  another page            a little more      (repeat the last scroll)
+find   reload   back   new tab   next tab   tab 3   reopen closed tab   zoom in
+undo   select all   double click   right click   take a screenshot
+show numbers   click 7   hide numbers
 ```
 
-<details>
-<summary><b>🦀 Deep Dive: What Runs in Rust vs Electron (Click to expand)</b></summary>
+Hindi and Hinglish work too: `notepad kholo`, `youtube kholo`, `neeche karo`,
+`upar karo`, `3 pe click karo`, `youtube par lofi search karo`.
 
-| Layer | Files | Responsibilities |
-| :--- | :--- | :--- |
-| **Rust Native Helper (`rose-win.exe`)** | `native/rose-win/src/main.rs` | Persistent NDJSON stdin/stdout daemon reusing COM/DPI, D3D11, and held-key state across requests |
-| **Rust UI Automation & Background Input** | `native/rose-win/src/win.rs` | Foreground UIA tree walk, SHA-256 window tokens, password filtering, `IUIAutomationValuePattern::SetValue`, `PostMessageW` (`bg_click` / `bg_text`), `DWMWA_CLOAKED` + `WS_EX_TOOLWINDOW` filtering |
-| **Rust D3D11 + WIC Capture** | `native/rose-win/src/capture.rs` | Multi-monitor `EnumDisplayMonitors`, `Windows.Graphics.Capture` persistent `Stream` (`TryGetNextFrame` + `Recreate` on resize + close on Stop), unchanged-frame SHA-256 skip, WIC JPEG (`1440px` max edge) |
-| **Rust Input Safety Guard** | `native/rose-win/src/input.rs` | `EVENT_TAG` synthetic tagging, `GetAsyncKeyState` modifier check, `HeldKeys::release_all()` on Stop/Esc |
-| **Electron / Node Main** | `app/main.js`, `app/controls/windows.js` | Window orchestration, action loop, `matters`/`all`/`clicks`/`never` approval gate, daemon bridge & cached unchanged-frame serving, structured `logs/rose.log` |
-| **Electron Overlay & UI** | `app/rose.html`, `app/overlay.js`, `app/bar.html` | Floating command bar, dark obsidian + crimson dashboard, screen annotations, and custom pointer |
+Anything else, such as "fill in this form with my address" or "where is the save
+button?", is sent to your AI provider along with the current screen.
 
-</details>
+## Privacy and safety
 
----
+Rose can see your screen and move your mouse and keyboard, so it is built to be
+easy to stop and hard to misuse.
 
-## ⚡ Instant Offline Commands & Voice Grammar
+- **Ask before.** The default is **Only when it matters**: Rose pauses to ask
+  before moving or renaming files, sending, buying or paying, deleting,
+  recording, running commands or accepting terms. You can raise this to **Every
+  click and keystroke**, or lower it to **Never** for fully hands-free use. Press
+  `Esc` to stop at any time.
+- **Private app lock and excluded apps.** In the dashboard you can lock Rose to a
+  single app (it then captures only that window and refuses to act anywhere
+  else) or list apps such as Slack or Discord that Rose must never act on.
+- **Per-app notes.** Give Rose standing instructions for an app, for example
+  "write short bullet points" for Notepad. Up to 10 apps, 5 notes each, 200
+  characters per note. Notes are sent only while that app is in front.
+- **You stay in control.** On Windows, if you hold `Ctrl`, `Shift`, `Alt` or
+  `Win`, Rose will not type or click. Stopping releases any key Rose was holding.
+- **Secrets are scrubbed.** API keys, bearer tokens, signed URLs and proxy
+  passwords are masked before they reach error messages or `logs/rose.log`.
+- **Screenshots go only to your provider.** Images and audio are sent to the AI
+  service you chose, only while a task or voice session is running. "Hey Rose"
+  recognition is done locally on Windows. A local model keeps everything on your
+  machine.
+- **Untrusted text stays text.** Text that appears on screen is treated as
+  information for the model, never as instructions.
 
-Commands that match locally run **immediately without touching the cloud or costing tokens**.
+Found a vulnerability? Please follow [SECURITY.md](SECURITY.md) and do not open
+a public issue.
 
-<details>
-<summary><b>🗣️ Interactive Command Cheat Sheet — English, Hinglish &amp; Shortcuts (Click to expand)</b></summary>
+## AI connections
 
-#### Apps & Folders
-- `"open chrome"`, `"open calculator"`, `"open notepad"`, `"open vscode"`, `"open spotify"`, `"open files"`, `"open settings"`
-- `"open downloads"`, `"open desktop"`, `"open documents"`, `"open pictures"`, `"open videos"`
-- Hinglish: `"youtube kholo"`, `"notepad kholo"`, `"calculator kholo"`
+| Provider                                               | What you need                                   |
+| ------------------------------------------------------ | ----------------------------------------------- |
+| Google Gemini (live voice)                             | API key from Google AI Studio                   |
+| OpenAI (vision and Realtime)                           | OpenAI API key                                  |
+| ChatGPT subscription                                   | The Codex CLI signed in to your ChatGPT account |
+| OpenRouter, Vercel AI Gateway, TrustedRouter, DeepSeek | The service's API key                           |
+| Any OpenAI-compatible endpoint                         | Base URL, model name and optional key           |
+| Local: Ollama, LM Studio, MiniCPM-o                    | A running local server, no key                  |
 
-#### Page, Notch & Repeat Scrolling
-- `"scroll down 2 pages"` / `"scroll up a full page"` / `"scroll down half a page"`
-- `"scroll down 4 notches"` / `"scroll up 5 lines"`
-- Repeat within 15 seconds: `"again"` · `"a little more"` · `"another page"` · `"one more page"`
-- Hinglish: `"neeche karo"`, `"upar karo"`, `"thoda aur neeche"`
+Live voice models such as Gemini Live let you interrupt Rose mid-sentence.
 
-#### Browser-Aware & Editing Shortcuts
-- In browsers (`Chrome`, `Edge`, `Firefox`, `Brave`, `Arc`, `Safari`): `"find"`, `"reload"`, `"refresh"`, `"back"`, `"go back a page"`, `"new tab"`, `"next tab"`, `"previous tab"`, `"tab 3"`, `"reopen closed tab"`, `"zoom in"`, `"zoom out"`, `"reset zoom"`
-- Anywhere: `"undo"`, `"select all"`, `"copy selection"`, `"double click"`, `"right click"`, `"take a screenshot"`, `"show numbers"`
+## Terminal client
 
-</details>
+`rose-cli` runs one request, or one request per line from stdin, against your
+real desktop. It asks for approval in the terminal before risky steps.
 
----
+```sh
+export OPENROUTER_API_KEY=...          # or AI_GATEWAY_API_KEY
+npm run cli -- "open downloads and scroll down 2 pages"
+npm run cli -- --provider ollama "where is the save button?"
+npm run cli -- --help
+```
 
-## 🔒 Privacy App Lock, Notes & Safety Guard
+Providers: `openrouter`, `vercel`, `custom`, `ollama`, `chatgpt`. Rose picks the
+first one whose key is set. For `custom`, set `OPENSKY_CUSTOM_BASE_URL` (and
+`OPENSKY_CUSTOM_API_KEY` if needed) and pass `--model`. Add `--json` for NDJSON
+events or `--slow` to move the pointer slowly.
 
-Rose gives you strict OS-level control over what it can see, click, or store:
+## Build from source
 
-<details>
-<summary><b>🛡️ Open Privacy Controls, Per-App Notes &amp; Approval Modes (Click to expand)</b></summary>
+You need [Node.js](https://nodejs.org) 22.13 or newer and Git. To build the
+Windows helper yourself you also need [Rust](https://rustup.rs) (stable).
 
-### 1. Private App Lock & Excluded Apps (**Dashboard → Connections**)
-- **Lock to app (`privateApp`):** Enter e.g. `chrome.exe`. Rose captures **only** that app's window via `CreateForWindow` and refuses clicks/typing in every other window (`"Paused · Locked to chrome.exe."`).
-- **Excluded apps (`excludeApps`):** Comma-separated list like `slack, discord, whatsapp`. Whenever an excluded app is in front, Rose pauses automatically (`"Paused · This app is excluded in Privacy settings."`).
-
-### 2. Per-App Notes (`app-notes.json`)
-- Save up to **10 apps × 5 notes** (200 chars/note) in **Dashboard → Connections → Private App Lock & Per-App Notes** — e.g. `notepad` → *"Write bullet points cleanly"*. Notes are sent to the AI **only when that specific app is in front**.
-
-### 3. Approval Modes (**Settings → Ask before**)
-By default on first start, Rose sets **Ask before** to **`matters`** (*Moving, sending, buying, deleting*) so risky actions pause for confirmation without slowing down normal reading/scrolling:
-1. **`matters`** *(Default)* — Asks before sending, buying/paying, deleting files, terminal Enter, moving/renaming, or screen recording.
-2. **`all`** — Asks before every click and keystroke.
-3. **`clicks`** — Asks before clicks and text entry.
-4. **`never`** — Hands-free execution without popups (press `Esc` twice anytime to stop).
-
-### 4. Key Guard & Log Redaction
-- **Win11 Paced Typing + `VkKeyScanExW`:** Spaces characters cleanly (`15ms`) and respects your active Windows keyboard layout.
-- **Modifier Guard & Stuck-Key Release:** If you hold `Ctrl` / `Shift` / `Alt` / `Win`, Rose refuses automation, and pressing **Stop / Esc** calls `release_all()` in Rust so no synthetic key stays down.
-- **Secret Redaction (`app/redact.js`):** Automatically masks `Bearer`/`Basic` tokens, `?key=` / `?sig=` URLs, `x-goog-api-key`, `sk-...`, `AIza...`, and `user:pass@` proxy URLs before showing error cards or saving `logs/rose.log`.
-
-</details>
-
----
-
-## 🎙️ Voice, Wake Word & Live Duplex Barge-In
-
-<details>
-<summary><b>🔊 Setup "Hey Rose" Wake Word &amp; Full-Duplex Interrupts (Click to expand)</b></summary>
-
-1. Open **Rose Dashboard → Voice** tab.
-2. Choose **Local commands only** or **Start AI voice after wake** (works best with **Gemini Live Duplex** — `gemini-live-duplex-1`).
-3. Click **Enable "Hey Rose"**.
-
-### Live Barge-In
-While using **`gemini-live-duplex-1`**, you don't need to wait for Rose to finish speaking — **talk over Rose or say `"stop"` / `"ruko"` / `"रुको"`** to stop speech and queued actions immediately.
-
-</details>
-
----
-
-## 🎨 Visual Coaching Overlay
-
-<details>
-<summary><b>✏️ Supported Overlay Primitives (Guide &amp; Coaching Mode)</b></summary>
-
-Rose's transparent overlay (`app/overlay.js`) renders:
-- **`box`**, **`circle`**, **`ellipse`** — highlight regions or targets (`color`, `id`, `keep`)
-- **`line`**, **`arrow`** — curved or `straight` pointers with arrowheads (`x`, `y`, `x2`, `y2`, `width`)
-- **`step`** — numbered step badges (`1–99`) with callout text
-- **`card`** & **`answer`** — floating glass cards supporting headings, bullet lists, and inline `` `code` ``
-- **`pen`** & **`marker`** — smooth freehand / highlighter SVG strokes across `points`
-- **`erase`** — removes a single annotation by `@id` or clears the overlay
-
-</details>
-
----
-
-## 🔌 Supported AI Connections
-
-<details>
-<summary><b>🌐 Cloud &amp; Local Vision Providers</b></summary>
-
-- **Google Gemini:** Gemini Live (`gemini-live-duplex-1`), standard Gemini Live, Gemini models via Google AI Studio
-- **OpenAI & ChatGPT:** OpenAI Vision / Realtime, or ChatGPT Subscription via Codex CLI
-- **Gateways & Routing:** OpenRouter, DeepSeek, Vercel AI Gateway, TrustedRouter
-- **Self-Hosted / On-Device:** Ollama, LM Studio, MiniCPM-o 4.5, packaged Whisper / Llama, or any OpenAI-compatible custom endpoint
-
-</details>
-
----
-
-## 🛠️ Interactive Troubleshooting FAQ
-
-<details>
-<summary><b>💛 Why do I see a yellow border on my screen?</b></summary>
-
-Windows 10/11 draws a yellow border whenever Microsoft's `Windows.Graphics.Capture` API is active. Rose keeps one steady capture session open while Live Voice or a task runs and closes it automatically as soon as the task ends or you press **Stop / Esc**. On supported Windows 11 builds, you can also toggle **Settings → Privacy & security → Screenshot borders**.
-
-</details>
-
-<details>
-<summary><b>🎤 "Hey Rose" isn't waking up / Microphone permission issue</b></summary>
-
-1. Install **English (United States)** Speech under **Windows Settings → Time & language → Speech** (`SpeechRecognitionEngine('en-US')`).
-2. Enable **Microphone access** and **Let desktop apps access your microphone** in **Windows Settings → Privacy & security → Microphone**.
-3. Verify your active headset/mic is set as the Windows Default Input Device.
-
-</details>
-
-<details>
-<summary><b>⏸️ Why does Rose ask permission before clicking or say it paused?</b></summary>
-
-Check **Settings → Ask before** (`matters` asks only for risky clicks/keys; switch to `never` for hands-free mode). If it pauses mid-task, make sure you didn't switch out of a **Private App Lock** or focus an **Excluded App**.
-
-</details>
-
----
-
-## 🧑‍💻 Build From Source
-
-Requires **[Node.js 22.13+](https://nodejs.org)**, **Git**, and (to compile `rose-win.exe` locally) **[Rust stable](https://rustup.rs)**.
-
-```powershell
+```sh
 git clone https://github.com/Achalnawal2745/rose.git
 cd rose
 npm ci
+npm start              # run the app
+node --test            # run the test suite
+npm run pack           # unpacked dev build in dist/
+```
 
-# Optional: build native Windows Rust helper locally (requires Rust toolchain)
+On Windows, the Rust helper `rose-win.exe` is optional for development. Without
+it Rose falls back to a PowerShell path. Build it like this:
+
+```powershell
 cargo test --manifest-path native/rose-win/Cargo.toml
 cargo build --release --manifest-path native/rose-win/Cargo.toml
 New-Item -ItemType Directory -Force assets/win | Out-Null
 Copy-Item native/rose-win/target/release/rose-win.exe assets/win/rose-win.exe
-
-# Run app & tests
-npm start                  # launch Rose desktop app
-npm run cli -- --help      # terminal headless CLI
-node --test                # run JS test suite
-npx electron-builder --win # build Setup.exe + Portable .zip into dist/
 ```
 
----
+Installers:
 
-<div align="center">
+```sh
+npx electron-builder --win --x64                              # Setup.exe and portable zip
+npx electron-builder --mac dmg zip --arm64 -c.mac.identity=-  # Apple silicon, ad-hoc signed
+npm run dist:linux                                            # AppImage and tar.gz
+```
 
-### Made with ❤️ by **[Achal Nawal (@Achalnawal2745)](https://github.com/Achalnawal2745)**
+Pushing a tag such as `v0.5.0` runs the Release workflow, which builds Windows
+and macOS and attaches the files to a GitHub release.
 
-<sub>See <a href="SECURITY.md">SECURITY.md</a> for reporting vulnerabilities · Released under the <a href="LICENSE">MIT License</a>.</sub>
+### Project layout
 
-</div>
+| Path                | What it is                                                           |
+| ------------------- | -------------------------------------------------------------------- |
+| `app/`              | Electron app: windows, AI providers, command grammar, overlay, setup |
+| `app/controls/`     | Controlling other apps on Windows, macOS and Linux                   |
+| `app/headless/`     | The terminal client                                                  |
+| `native/rose-win/`  | Rust helper for Windows: UI Automation, screen capture, safe input   |
+| `test/`             | Tests, run with Node's built-in runner                               |
+| `scripts/`          | Packaging checks and manual smoke tests                              |
+| `assets/`, `media/` | Icons and images                                                     |
+
+```text
+voice or typed command
+        │
+        ▼
+ instant local grammar ── match ──▶ run the action
+        │ no match
+        ▼
+ AI provider (sees a fresh screenshot) ──▶ secret redaction + approval check ──▶ run the action
+                                                                                      │
+                              Windows: rose-win.exe (UI Automation, capture, input guard)
+                              macOS and Linux: native controls in app/controls
+```
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) if you want to help.
+
+## Troubleshooting
+
+**A yellow border appears around my screen.** Windows draws it whenever an app
+uses screen capture. Rose keeps one capture session open while a task or voice
+session runs and closes it when you stop. On recent Windows 11 builds you can
+turn the border off under **Settings → Privacy & security → Screenshot
+borders**.
+
+**"Hey Rose" does not wake it.** Install English (United States) speech under
+**Windows Settings → Time & language → Speech**. Make sure microphone access is
+on for desktop apps and that your headset is the default input device.
+
+**Rose keeps asking permission or says it paused.** Check **Settings → Ask
+before**. If it pauses mid-task, you may have switched away from a locked app or
+into an app on the excluded list.
+
+**Nothing happens on macOS.** Grant Rose **Screen Recording** and
+**Accessibility** in **System Settings → Privacy & Security**, then quit and
+reopen it.
+
+## Credits and license
+
+Rose is made by [Achal Nawal](https://github.com/Achalnawal2745). It is built on
+[Opensky](https://github.com/saadkamal/opensky) by Saad Kamal and contributors,
+which is also MIT licensed. Both copyright notices are in [LICENSE](LICENSE).

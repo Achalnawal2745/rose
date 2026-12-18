@@ -21,9 +21,7 @@ module.exports = async ({
   const entries = verifySources(
     join(root, "app.asar"),
     packager.projectDir,
-    electronPlatformName === "linux"
-      ? ["assets/icon.png", "packaging/omarchy/opensky.lua"]
-      : [],
+    electronPlatformName === "linux" ? ["assets/icon.png"] : [],
   );
   const extra = entries.find(
     (s) => !/^\/(app|assets|node_modules|package\.json)(\/|$)/.test(s),

@@ -137,7 +137,7 @@ test("Whisper gets the audio, the gateway gets text and one fresh image after ea
       if (url === speech + "/inference") {
         assert.equal(options.headers, undefined);
         assert.equal(await options.body.get("file").text(), "audio");
-        return json({ text: "Next page please." });
+        return json({ text: "Where is the save button." });
       }
       assert.equal(url, gateway + "/chat/completions");
       assert.equal(options.headers.Authorization, "Bearer gateway-only");
@@ -148,7 +148,7 @@ test("Whisper gets the audio, the gateway gets text and one fresh image after ea
       assert.equal(tools[0].function.name, "desktop");
       assert.equal(messages.at(-1).content[1].image_url.url, "screen" + frames);
       if (frames === 1) {
-        assert.equal(messages.at(-1).content[0].text, "Next page please");
+        assert.equal(messages.at(-1).content[0].text, "Where is the save button");
         return tool([{ action: "scroll", dy: 600 }]);
       }
       assert.equal(messages.at(-2).tool_call_id, "test-call");

@@ -178,10 +178,10 @@ const pages = {
       ),
       prefs.platform !== "linux" &&
         row(
-          tr("Show Opensky in"),
+          tr("Show Rose in"),
           "",
           segments(
-            tr("Show Opensky in"),
+            tr("Show Rose in"),
             [
               ["bar", tr(places[0])],
               ["dock", tr(places[1])],
@@ -348,7 +348,7 @@ const pages = {
       section("language", tr("Language"), languageName(prefs.language)),
       prefs.voice &&
         toggles(
-          tr("Start listening when Opensky opens"),
+          tr("Start listening when Rose opens"),
           prefs.hears === "ai" &&
             tr(
               "Your voice and screen go to {service} until you stop. This can cost money.",
@@ -430,7 +430,7 @@ const pages = {
           {
             value: "never",
             title: tr("Never"),
-            detail: tr("Opensky acts without checking with you."),
+            detail: tr("Rose acts without checking with you."),
           },
         ],
         prefs.reviewMode,
@@ -470,13 +470,13 @@ const pages = {
       return [
         tip(
           tr(
-            "Your desktop doesn’t let apps set this. Add a shortcut in its keyboard settings that opens Opensky.",
+            "Your desktop doesn’t let apps set this. Add a shortcut in its keyboard settings that opens Rose.",
           ),
         ),
       ];
     return [
       caps(prefs.shortcutKeys),
-      tip(tr("Opens and hides Opensky from any app.")),
+      tip(tr("Opens and hides Rose from any app.")),
       two(btn("sec", tr("Change"), () => recordShortcut())),
     ];
   },
@@ -490,7 +490,7 @@ const pages = {
       section(
         "instructions",
         tr("Instructions"),
-        tr("How Opensky should work with you"),
+        tr("How Rose should work with you"),
       ),
       // Elsewhere Rose has its own pointer, so there is nothing to pause.
       prefs.platform === "linux" &&

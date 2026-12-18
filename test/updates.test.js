@@ -137,7 +137,7 @@ test("Chinese update prompts preserve version numbers and the choice to defer", 
     let prompt;
     const { client, events } = fixture([], {
       tr: (text, values) =>
-        translate(locale, text, values).replaceAll("Opensky", "Rose"),
+        translate(locale, text, values).replaceAll("Rose", "Rose"),
       ask: async (options) => {
         prompt = options;
         return false;

@@ -1,4 +1,10 @@
 const test = require("node:test");
+// Rose does not ship the design/ prototype, which this test was written against in the
+// upstream Opensky repository. Skip instead of failing when it is absent.
+if (!require("node:fs").existsSync(require("node:path").join(__dirname, "../design/tokens.json"))) {
+  test.skip("design prototype is not part of this repository", () => {});
+  return;
+}
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");

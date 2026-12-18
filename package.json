@@ -24,7 +24,7 @@
     "design": "node scripts/design.js",
     "design:screens": "node scripts/start.js scripts/design-screens.js",
     "audit:deps": "node scripts/check-dependencies.js && npm audit --include=dev --include=optional --include=peer --audit-level=moderate && npm audit signatures",
-    "dist:linux": "electron-builder --linux AppImage --x64 --publish never --config.appImage.artifactName='Opensky-${version}-linux-x64.${ext}' && electron-builder --linux tar.gz --x64 --publish never",
+    "dist:linux": "electron-builder --linux AppImage --x64 --publish never --config.appImage.artifactName='Rose-${version}-linux-x64.${ext}' && electron-builder --linux tar.gz --x64 --publish never",
     "test:chatgpt": "node scripts/start.js scripts/check-chatgpt.js",
     "test:gnome": "node scripts/start.js scripts/check-gnome.js",
     "test:gemini": "node scripts/check-gemini.js",
@@ -49,7 +49,7 @@
     "publish": {
       "provider": "github",
       "owner": "Achalnawal2745",
-      "repo": "rosee",
+      "repo": "rose",
       "releaseType": "release"
     },
     "mac": {
@@ -112,7 +112,6 @@
         "!node_modules/@koromix/**"
       ],
       "extraResources": [
-        "packaging/omarchy/opensky.lua",
         "assets/icon.png"
       ]
     },
@@ -152,11 +151,11 @@
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/Achalnawal2745/rosee.git"
+    "url": "git+https://github.com/Achalnawal2745/rose.git"
   },
-  "homepage": "https://github.com/Achalnawal2745/rosee",
+  "homepage": "https://github.com/Achalnawal2745/rose",
   "bugs": {
-    "url": "https://github.com/Achalnawal2745/rosee/issues"
+    "url": "https://github.com/Achalnawal2745/rose/issues"
   },
   "engines": {
     "node": ">=22.13.0"

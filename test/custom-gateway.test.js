@@ -187,7 +187,7 @@ test("a local gateway gets the transcript, tools and updated image, and cannot r
         if (url === endpoint("whisper") + "/inference") {
           assert.equal(init.headers, undefined);
           assert.equal(await init.body.get("file").text(), "audio");
-          return Response.json({ text: "Next page please." });
+          return Response.json({ text: "Where is the save button." });
         }
         assert.equal(new URL(url).origin, origin);
         return fetch(url, init);
@@ -209,7 +209,7 @@ test("a local gateway gets the transcript, tools and updated image, and cannot r
   }
   assert.equal(
     requests[0].body.messages.at(-1).content[0].text,
-    "Next page please",
+    "Where is the save button",
   );
   assert.equal(requests[1].body.messages.at(-2).tool_call_id, "move");
   await client(origin + "/redirect").ask("What is on screen?");

@@ -1,4 +1,10 @@
 const test = require("node:test");
+// Rose does not ship the demo/desktop recordings, which this test was written against in the
+// upstream Opensky repository. Skip instead of failing when it is absent.
+if (!require("node:fs").existsSync(require("node:path").join(__dirname, "../demo/desktop/run.json"))) {
+  test.skip("desktop demo recordings are not part of this repository", () => {});
+  return;
+}
 const assert = require("node:assert/strict");
 const { createHash } = require("node:crypto");
 const { readFileSync } = require("node:fs");

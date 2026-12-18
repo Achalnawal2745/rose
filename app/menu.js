@@ -1,4 +1,4 @@
-// Opensky’s menu. It shows what the main process sends and reports one choice.
+// Rose’s menu. It shows what the main process sends and reports one choice.
 const menu = document.getElementById("menu");
 menuBridge.items(({ platform, state, kind, items }) => {
   setPlatform(platform);

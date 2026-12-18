@@ -35,7 +35,7 @@ const providers = {
 const usageError = (message) => Object.assign(Error(message), { exit: 2 });
 
 function usage(table = providers) {
-  return `Usage: opensky-cli [--provider <id>] [--model <id>] [--json] [--slow] [request…]
+  return `Usage: rose-cli [--provider <id>] [--model <id>] [--json] [--slow] [request…]
 
 Runs one request, or reads one request per line from stdin.
 Progress goes to stderr and answers to stdout.
@@ -402,7 +402,7 @@ async function main({
   try {
     options = parse(argv);
   } catch (e) {
-    stderr.write(e.message + "\nRun opensky-cli --help for usage.\n");
+    stderr.write(e.message + "\nRun rose-cli --help for usage.\n");
     return 2;
   }
   if (options.help) {
