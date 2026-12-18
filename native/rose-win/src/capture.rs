@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use std::mem::ManuallyDrop;
 use std::time::{Duration, Instant};
 
@@ -49,6 +50,7 @@ fn err(what: &'static str) -> impl Fn(windows::core::Error) -> String {
     move |e| format!("capture: {what}: {e}")
 }
 
+#[derive(Clone)]
 struct Bgra {
     width: u32,
     height: u32,
@@ -78,9 +80,9 @@ impl Bgra {
     }
 }
 
-fn fit_edge(src: Bgra, max_edge: u32) -> Bgra {
+fn fit_edge(src: &Bgra, max_edge: u32) -> Bgra {
     if src.width <= max_edge && src.height <= max_edge {
-        return src;
+        return src.clone();
     }
     let (w, h) = if src.width >= src.height {
         (
@@ -168,12 +170,142 @@ fn enumerate_monitors() -> Vec<(HMONITOR, bool, RECT)> {
     found
 }
 
-/// Persistent hardware D3D11 + WIC capture engine reused across requests in daemon mode.
+struct Stream {
+    pool: Direct3D11CaptureFramePool,
+    session: GraphicsCaptureSession,
+    size: SizeInt32,
+    rect: Option<RECT>,
+    last: Option<(Bgra, String)>,
+}
+
+impl Stream {
+    fn open(winrt: &IDirect3DDevice, item: GraphicsCaptureItem, rect: Option<RECT>) -> Result<Self, String> {
+        let size = item.Size().map_err(err("item size"))?;
+        if size.Width <= 0 || size.Height <= 0 {
+            return Err("capture: empty item size".into());
+        }
+        let pool = Direct3D11CaptureFramePool::CreateFreeThreaded(winrt, FORMAT, 2, size)
+            .map_err(err("pool"))?;
+        let session = pool.CreateCaptureSession(&item).map_err(err("session"))?;
+        session.StartCapture().map_err(err("start"))?;
+        Ok(Self {
+            pool,
+            session,
+            size,
+            rect,
+            last: None,
+        })
+    }
+
+    fn read_texture(
+        device: &ID3D11Device,
+        context: &ID3D11DeviceContext,
+        texture: &ID3D11Texture2D,
+        content: SizeInt32,
+    ) -> Result<Bgra, String> {
+        let mut desc = D3D11_TEXTURE2D_DESC::default();
+        unsafe {
+            texture.GetDesc(&mut desc);
+            desc.Usage = D3D11_USAGE_STAGING;
+            desc.BindFlags = 0;
+            desc.CPUAccessFlags = D3D11_CPU_ACCESS_READ.0 as u32;
+            desc.MiscFlags = 0;
+            let mut staging: Option<ID3D11Texture2D> = None;
+            device
+                .CreateTexture2D(&desc, None, Some(&mut staging))
+                .map_err(err("staging"))?;
+            let staging = staging.ok_or("capture: no staging")?;
+            context.CopyResource(&staging, texture);
+            let mut mapped = D3D11_MAPPED_SUBRESOURCE::default();
+            context
+                .Map(&staging, 0, D3D11_MAP_READ, 0, Some(&mut mapped))
+                .map_err(err("map"))?;
+            let w = (content.Width.max(1) as u32).min(desc.Width);
+            let h = (content.Height.max(1) as u32).min(desc.Height);
+            let res = if mapped.pData.is_null() {
+                Err("capture: null data".into())
+            } else {
+                let len = mapped.RowPitch as usize * (h as usize).saturating_sub(1) + w as usize * 4;
+                let slice = std::slice::from_raw_parts(mapped.pData as *const u8, len);
+                Bgra::from_rows(w, h, mapped.RowPitch as usize, slice)
+            };
+            context.Unmap(&staging, 0);
+            res
+        }
+    }
+
+    /// Grab latest queued frame; if Windows queued no frame and we already captured before, reuse last frame cleanly.
+    fn latest(
+        &mut self,
+        device: &ID3D11Device,
+        context: &ID3D11DeviceContext,
+        winrt: &IDirect3DDevice,
+    ) -> Result<(&Bgra, &str, bool), String> {
+        let wait = if self.last.is_none() {
+            FIRST_FRAME_WAIT
+        } else {
+            Duration::ZERO
+        };
+        let deadline = Instant::now() + wait;
+        let mut updated = false;
+        loop {
+            let mut newest = None;
+            while let Ok(f) = self.pool.TryGetNextFrame() {
+                if let Some(old) = newest.replace(f) {
+                    let _ = old.Close();
+                }
+            }
+            if let Some(frame) = newest {
+                let content = frame.ContentSize().unwrap_or(SizeInt32::default());
+                if content.Width > 0 && content.Height > 0 {
+                    let surface = frame.Surface().map_err(err("surface"))?;
+                    let access: IDirect3DDxgiInterfaceAccess =
+                        surface.cast().map_err(err("access"))?;
+                    let texture: ID3D11Texture2D =
+                        unsafe { access.GetInterface() }.map_err(err("texture"))?;
+                    let img = Self::read_texture(device, context, &texture, content);
+                    let _ = frame.Close();
+                    if content.Width != self.size.Width || content.Height != self.size.Height {
+                        self.pool
+                            .Recreate(winrt, FORMAT, 2, content)
+                            .map_err(err("recreate"))?;
+                        self.size = content;
+                    }
+                    let bgra = img?;
+                    let hash = sha256_hex(&bgra.data);
+                    updated = self.last.as_ref().map(|(_, h)| h != &hash).unwrap_or(true);
+                    self.last = Some((bgra, hash));
+                } else {
+                    let _ = frame.Close();
+                }
+            }
+            if self.last.is_some() || Instant::now() >= deadline {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(8));
+        }
+        let (img, hash) = self
+            .last
+            .as_ref()
+            .ok_or("capture: timed out waiting for frame")?;
+        Ok((img, hash.as_str(), updated))
+    }
+}
+
+impl Drop for Stream {
+    fn drop(&mut self) {
+        let _ = self.session.Close();
+        let _ = self.pool.Close();
+    }
+}
+
+/// Persistent hardware D3D11 + WIC capture engine keeping GraphicsCaptureSession open between frames.
 pub struct CaptureEngine {
     device: ID3D11Device,
     context: ID3D11DeviceContext,
     winrt: IDirect3DDevice,
     wic: IWICImagingFactory,
+    streams: HashMap<isize, Stream>,
     last_hash: Option<String>,
 }
 
@@ -226,8 +358,14 @@ impl CaptureEngine {
             context,
             winrt,
             wic,
+            streams: HashMap::new(),
             last_hash: None,
         })
+    }
+
+    pub fn stop_streams(&mut self) {
+        self.streams.clear();
+        self.last_hash = None;
     }
 
     fn encode_jpeg(&self, img: &Bgra) -> Result<Vec<u8>, String> {
@@ -309,90 +447,67 @@ impl CaptureEngine {
         let interop: IGraphicsCaptureItemInterop =
             windows::core::factory::<GraphicsCaptureItem, IGraphicsCaptureItemInterop>()
                 .map_err(err("interop"))?;
-        let item: GraphicsCaptureItem = match window_only {
-            Some(hwnd) => unsafe { interop.CreateForWindow(hwnd) }.map_err(err("window item"))?,
-            None => {
-                let idx = display.unwrap_or(1).saturating_sub(1) as usize;
-                let mon = monitors
-                    .get(idx)
-                    .or_else(|| monitors.first())
-                    .map(|(h, _, _)| *h)
-                    .ok_or_else(|| "capture: no monitor".to_string())?;
-                unsafe { interop.CreateForMonitor(mon) }.map_err(err("monitor item"))?
+
+        let key = match window_only {
+            Some(hwnd) => hwnd.0 as isize,
+            None => -(display.unwrap_or(1).max(1) as isize),
+        };
+
+        // Close old streams from other targets/modes so Windows keeps only the active border.
+        self.streams.retain(|&k, s| {
+            if k != key {
+                return false;
+            }
+            if key < 0 {
+                let idx = (-key - 1) as usize;
+                if let Some((_, _, rect)) = monitors.get(idx) {
+                    return s.rect.map(|r| {
+                        r.left == rect.left
+                            && r.top == rect.top
+                            && r.right == rect.right
+                            && r.bottom == rect.bottom
+                    }).unwrap_or(false);
+                }
+                return false;
+            }
+            true
+        });
+
+        if !self.streams.contains_key(&key) {
+            let (item, rect): (GraphicsCaptureItem, Option<RECT>) = match window_only {
+                Some(hwnd) => (
+                    unsafe { interop.CreateForWindow(hwnd) }.map_err(err("window item"))?,
+                    None,
+                ),
+                None => {
+                    let idx = display.unwrap_or(1).saturating_sub(1) as usize;
+                    let &(mon, _, rect) = monitors
+                        .get(idx)
+                        .or_else(|| monitors.first())
+                        .ok_or_else(|| "capture: no monitor".to_string())?;
+                    (
+                        unsafe { interop.CreateForMonitor(mon) }.map_err(err("monitor item"))?,
+                        Some(rect),
+                    )
+                }
+            };
+            let stream = Stream::open(&self.winrt, item, rect)?;
+            self.streams.insert(key, stream);
+        }
+
+        let stream = self.streams.get_mut(&key).unwrap();
+        let latest = stream.latest(&self.device, &self.context, &self.winrt);
+        let (raw, hash, updated) = match latest {
+            Ok((bgra, h, upd)) => (bgra.clone(), h.to_string(), upd),
+            Err(e) => {
+                self.streams.remove(&key);
+                return Err(e);
             }
         };
-        let size = item.Size().map_err(err("item size"))?;
-        if size.Width <= 0 || size.Height <= 0 {
-            return Err("capture: empty item size".into());
-        }
-        let pool = Direct3D11CaptureFramePool::CreateFreeThreaded(&self.winrt, FORMAT, 2, size)
-            .map_err(err("pool"))?;
-        let cap_session = pool.CreateCaptureSession(&item).map_err(err("session"))?;
-        cap_session.StartCapture().map_err(err("start"))?;
 
-        let deadline = Instant::now() + FIRST_FRAME_WAIT;
-        let mut bgra: Option<Bgra> = None;
-        while Instant::now() < deadline {
-            let mut newest = None;
-            while let Ok(f) = pool.TryGetNextFrame() {
-                if let Some(old) = newest.replace(f) {
-                    let _ = old.Close();
-                }
-            }
-            if let Some(frame) = newest {
-                let content = frame.ContentSize().unwrap_or(SizeInt32::default());
-                if content.Width > 0 && content.Height > 0 {
-                    let surface = frame.Surface().map_err(err("surface"))?;
-                    let access: IDirect3DDxgiInterfaceAccess =
-                        surface.cast().map_err(err("access"))?;
-                    let texture: ID3D11Texture2D =
-                        unsafe { access.GetInterface() }.map_err(err("texture"))?;
-                    let mut desc = D3D11_TEXTURE2D_DESC::default();
-                    unsafe {
-                        texture.GetDesc(&mut desc);
-                        desc.Usage = D3D11_USAGE_STAGING;
-                        desc.BindFlags = 0;
-                        desc.CPUAccessFlags = D3D11_CPU_ACCESS_READ.0 as u32;
-                        desc.MiscFlags = 0;
-                        let mut staging: Option<ID3D11Texture2D> = None;
-                        self.device
-                            .CreateTexture2D(&desc, None, Some(&mut staging))
-                            .map_err(err("staging"))?;
-                        let staging = staging.ok_or("capture: no staging")?;
-                        self.context.CopyResource(&staging, &texture);
-                        let mut mapped = D3D11_MAPPED_SUBRESOURCE::default();
-                        self.context
-                            .Map(&staging, 0, D3D11_MAP_READ, 0, Some(&mut mapped))
-                            .map_err(err("map"))?;
-                        let w = (content.Width as u32).min(desc.Width);
-                        let h = (content.Height as u32).min(desc.Height);
-                        let res = if mapped.pData.is_null() {
-                            Err("capture: null data".into())
-                        } else {
-                            let len = mapped.RowPitch as usize * (h as usize).saturating_sub(1)
-                                + w as usize * 4;
-                            let slice = std::slice::from_raw_parts(mapped.pData as *const u8, len);
-                            Bgra::from_rows(w, h, mapped.RowPitch as usize, slice)
-                        };
-                        self.context.Unmap(&staging, 0);
-                        bgra = Some(res?);
-                    }
-                }
-                let _ = frame.Close();
-                if bgra.is_some() {
-                    break;
-                }
-            }
-            std::thread::sleep(Duration::from_millis(8));
-        }
-        let _ = cap_session.Close();
-        let _ = pool.Close();
-
-        let raw = bgra.ok_or("capture: timed out waiting for frame")?;
-        let hash = sha256_hex(&raw.data);
         if let Some(prev) = client_last_hash {
             if prev == hash
-                || (prev == "auto" && self.last_hash.as_deref() == Some(hash.as_str()))
+                || (!updated && self.last_hash.as_deref() == Some(hash.as_str()))
             {
                 self.last_hash = Some(hash.clone());
                 return Ok(CaptureResponse {
@@ -403,8 +518,9 @@ impl CaptureEngine {
                 });
             }
         }
+
         self.last_hash = Some(hash.clone());
-        let fitted = fit_edge(raw, MAX_EDGE);
+        let fitted = fit_edge(&raw, MAX_EDGE);
         let jpeg = self.encode_jpeg(&fitted)?;
         let data_url = format!(
             "data:image/jpeg;base64,{}",

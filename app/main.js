@@ -1164,7 +1164,7 @@ function stop(message = "") {
   // Ends GNOME's screen sharing. Only a new command or voice session opens it.
   driver.close?.();
   windowsControls.releaseHeldKeys?.();
-  windowsControls.resetCaptureCache?.();
+  windowsControls.stopCapture?.();
   // Release the OCR pool with the session; a new one is built on demand.
   closeLabelWorker();
   const listened = voice;
@@ -1198,6 +1198,7 @@ function finish(message, kind = "done") {
   if (kind === "reply" || kind === "done") hub?.speakReply(message);
   ui("busy", false);
   if (!voice) {
+    windowsControls.stopCapture?.();
     if (!numbers.active) globalShortcut.unregister("Escape");
     ui("release");
     clearTimeout(idleTimer);

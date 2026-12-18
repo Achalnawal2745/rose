@@ -27,6 +27,8 @@ pub struct Request {
     pub press: bool,
     #[serde(default)]
     pub capture: bool,
+    #[serde(default)]
+    pub stop_capture: bool,
     pub display: Option<u32>,
     pub last_hash: Option<String>,
     #[serde(default)]

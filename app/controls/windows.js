@@ -600,6 +600,13 @@ async function releaseHeldKeys() {
   return res?.released === true;
 }
 
+async function stopCapture() {
+  resetCaptureCache();
+  if (!sharedDaemon) return false;
+  const res = await sharedDaemon.send({ stop_capture: true }, 800);
+  return res === true;
+}
+
 function createAdapter(start = process.platform === "win32" && spawn) {
   const useNative = start === spawn;
   function run(method, options) {
@@ -766,5 +773,6 @@ module.exports = {
   bgText,
   humanHoldingModifier,
   releaseHeldKeys,
+  stopCapture,
   ...createAdapter(),
 };

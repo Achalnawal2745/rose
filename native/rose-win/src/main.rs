@@ -81,6 +81,14 @@ fn main() {
                 }};
             }
 
+            if req.stop_capture {
+                if let Some(eng) = engine.as_mut() {
+                    eng.stop_streams();
+                }
+                reply_ok!(true);
+                continue;
+            }
+
             if req.release_keys || req.key_guard {
                 let released = if req.release_keys {
                     held.release_all()
