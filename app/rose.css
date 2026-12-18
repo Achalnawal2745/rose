@@ -3,28 +3,32 @@
 }
 :root {
   color-scheme: light;
-  --bg: #fff;
-  --rail: #f6f6f7;
-  --ink: #191a1e;
-  --muted: #64666e;
-  --line: #e5e5e7;
-  --hover: #e9e9ec;
-  --accent: #1866c1;
-  --good: #14805d;
-  --shadow: #1c25400e;
+  --bg: #fffbfc;
+  --rail: #fdf4f6;
+  --ink: #171215;
+  --muted: #6c6066;
+  --line: #efe2e7;
+  --hover: #fae8ee;
+  --accent: #e11d48;
+  --accent-soft: rgba(225, 29, 72, 0.11);
+  --good: #10b981;
+  --card: #ffffff;
+  --shadow: #2b0b160e;
 }
 @media (prefers-color-scheme: dark) {
   :root {
     color-scheme: dark;
-    --bg: #191a1d;
-    --rail: #121315;
-    --ink: #f4f4f5;
-    --muted: #afb1b9;
-    --line: #33353b;
-    --hover: #2b2d32;
-    --accent: #90bdff;
-    --good: #77dabb;
-    --shadow: #0003;
+    --bg: #0f0e13;
+    --rail: #09080c;
+    --ink: #f7f4f6;
+    --muted: #a69ea4;
+    --line: #27222b;
+    --hover: #241920;
+    --accent: #ff7a93;
+    --accent-soft: rgba(244, 63, 94, 0.16);
+    --good: #5eead4;
+    --card: #16141c;
+    --shadow: #00000055;
   }
 }
 [hidden] {
@@ -65,13 +69,14 @@ select:focus-visible {
   outline: 2px solid var(--accent);
 }
 .primary {
-  background: var(--ink);
-  color: var(--bg);
+  background: linear-gradient(135deg, #ff7a93, #e11d48);
+  color: #fff;
   border: none;
+  box-shadow: 0 6px 20px rgba(244, 63, 94, 0.25);
 }
 .primary:hover {
-  background: var(--accent);
-  color: var(--bg);
+  background: linear-gradient(135deg, #ff8da3, #f43f5e);
+  color: #fff;
 }
 .push {
   flex: 1;
@@ -127,8 +132,12 @@ aside button {
   margin-bottom: 3px;
 }
 aside button.selected {
-  background: var(--hover);
+  background: var(--accent-soft);
+  color: var(--accent);
   font-weight: 600;
+}
+aside button.selected svg {
+  stroke: var(--accent);
 }
 .theme {
   gap: 0;
@@ -202,6 +211,11 @@ section {
   flex-direction: column;
   padding: 0;
   width: 100%;
+  background: radial-gradient(
+    ellipse 70% 45% at 50% 0%,
+    rgba(244, 63, 94, 0.09),
+    transparent 70%
+  );
 }
 .center {
   margin: auto;
@@ -230,7 +244,8 @@ small {
 }
 #wave b {
   width: 6px;
-  background: var(--ink);
+  background: var(--accent);
+  opacity: 0.72;
   height: 16px;
   border-radius: 6px;
 }
@@ -241,7 +256,8 @@ small {
   height: 49px;
 }
 #wave.active b {
-  background: var(--good);
+  background: #f43f5e;
+  opacity: 1;
   animation: talk 0.6s ease-in-out infinite alternate;
 }
 #wave.active b:nth-child(even) {
@@ -261,11 +277,13 @@ form {
   margin-top: 28px;
   border-radius: 24px;
   padding: 12px 13px 12px 22px;
-  box-shadow: 0 6px 24px var(--shadow);
+  background: var(--card);
+  box-shadow: 0 8px 26px var(--shadow);
   border: 1px solid var(--line);
 }
 form:focus-within {
-  border-color: var(--muted);
+  border-color: var(--accent);
+  box-shadow: 0 8px 28px rgba(244, 63, 94, 0.16);
 }
 #prompt {
   flex: 1;
@@ -295,6 +313,11 @@ form button {
   border-radius: 24px;
   color: var(--muted);
 }
+.examples button:hover {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--ink);
+}
 .wake {
   color: var(--accent);
 }
@@ -318,7 +341,7 @@ dialog {
   border-radius: 17px;
   padding: 20px;
   margin: 15px 0;
-  background: var(--bg);
+  background: var(--card);
   color: var(--ink);
 }
 article p {
