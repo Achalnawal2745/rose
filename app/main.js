@@ -158,10 +158,10 @@ const ownNames = () =>
   ].filter(Boolean);
 let openWindows;
 const desktop = () =>
-  (openWindows ??= new Desktop({
-    platform: process.platform,
-    self: ownNames(),
-  }));
+(openWindows ??= new Desktop({
+  platform: process.platform,
+  self: ownNames(),
+}));
 const journal = new Journal();
 function rememberAction(text) {
   if (config.shareDesktop === true) journal.add(text);
@@ -296,11 +296,11 @@ const packagedPrograms = (name) =>
   app.isPackaged
     ? path.join(process.resourcesPath, name)
     : path.join(
-        __dirname,
-        "../vendor",
-        name,
-        (mac ? "mac" : "win") + "-" + process.arch,
-      );
+      __dirname,
+      "../vendor",
+      name,
+      (mac ? "mac" : "win") + "-" + process.arch,
+    );
 function packagedWhisper() {
   if (linux || process.env.OPENSKY_WHISPER_PORT) return;
   const server = new WhisperServer(packagedPrograms("whisper"));
@@ -665,17 +665,17 @@ function tellNews() {
     return ui("offer", {
       ...(updates.installs()
         ? {
-            title: tr("Rose keeps itself up to date"),
-            text: tr(
-              "Once a day, it gets new versions from GitHub and installs them when you quit. GitHub sees your internet address, but nothing you say or do.",
-            ),
-          }
+          title: tr("Rose keeps itself up to date"),
+          text: tr(
+            "Once a day, it gets new versions from GitHub and installs them when you quit. GitHub sees your internet address, but nothing you say or do.",
+          ),
+        }
         : {
-            title: tr("Rose checks for updates"),
-            text: tr(
-              "Once a day, it asks GitHub if there’s a new version. GitHub sees your internet address, but nothing you say or do.",
-            ),
-          }),
+          title: tr("Rose checks for updates"),
+          text: tr(
+            "Once a day, it asks GitHub if there’s a new version. GitHub sees your internet address, but nothing you say or do.",
+          ),
+        }),
       seen: "daily:on",
       left: { label: tr("Turn off"), act: "daily:off" },
       right: { label: tr("Keep on"), act: "dismiss" },
@@ -686,15 +686,15 @@ function tellNews() {
   ui("offer", {
     ...(updates.ready
       ? {
-          title: tr("Rose {version} is ready", { version }),
-          text: tr("It restarts in a few seconds and keeps your settings."),
-          right: { label: tr("Restart"), act: "update:restart" },
-        }
+        title: tr("Rose {version} is ready", { version }),
+        text: tr("It restarts in a few seconds and keeps your settings."),
+        right: { label: tr("Restart"), act: "update:restart" },
+      }
       : {
-          title: tr("Rose {version} is available", { version }),
-          text: tr("This copy can’t update itself. Download the new one."),
-          right: { label: tr("View release"), act: "update:page" },
-        }),
+        title: tr("Rose {version} is available", { version }),
+        text: tr("This copy can’t update itself. Download the new one."),
+        right: { label: tr("View release"), act: "update:page" },
+      }),
     close: "update:later",
     left: { label: tr("Later"), act: "update:later" },
   });
@@ -901,7 +901,7 @@ handle("connector", async () => {
           changed:
             "The ChatGPT connector didn’t arrive intact, so Rose threw it away. Try again.",
         }[error.kind] ||
-          "The ChatGPT connector couldn’t be downloaded. Check your internet connection.",
+        "The ChatGPT connector couldn’t be downloaded. Check your internet connection.",
       );
     });
   }
@@ -1056,22 +1056,22 @@ handle("permissions", async (action) => {
     );
   // Ask with the system's own prompt. A “no” comes back as the new state.
   if (action === "askMic" && mac)
-    await requestMicrophone(systemPreferences, null).catch(() => {});
+    await requestMicrophone(systemPreferences, null).catch(() => { });
   if (action === "mic" && mac)
     // With the old entry gone, macOS can ask again in its own window.
     await requestMicrophone(
       systemPreferences,
       cleared && permissionState().mic === "allow" ? null : openMicrophone,
-    ).catch(() => {});
+    ).catch(() => { });
   if (action === "mic" && process.platform === "win32")
     shell.openExternal("ms-settings:privacy-microphone");
   if (action === "help" && linux)
     shell.openExternal(
       "https://github.com/" +
-        /github\.com\/([^/]+\/[^/.]+)/.exec(
-          require("../package.json").repository.url,
-        )[1] +
-        "#readme",
+      /github\.com\/([^/]+\/[^/.]+)/.exec(
+        require("../package.json").repository.url,
+      )[1] +
+      "#readme",
     );
   return permissionState();
 });
@@ -1439,9 +1439,9 @@ async function capture() {
   const shot = await driver.screenshot(output.name);
   const img = driver.gnome
     ? nativeImage.createFromBitmap(shot.image, {
-        width: shot.width,
-        height: shot.height,
-      })
+      width: shot.width,
+      height: shot.height,
+    })
     : nativeImage.createFromBuffer(shot);
   if (img.isEmpty()) throw Error("No screen image from the desktop.");
   return img;
@@ -1748,6 +1748,9 @@ async function calculate(step) {
       ...presses.map((text) => ({ action: "press", text })),
     ],
     true,
+    undefined,
+    undefined,
+    true,
   );
   return answer;
 }
@@ -1761,13 +1764,25 @@ async function act(steps, localOnly = false, expectedWindow) {
 }
 // A workflow resolves names as the desktop changes. Keep ownership of the
 // desktop and the expected pointer for the entire sequence, including waits.
-async function runBatch(steps, localOnly, resolveStep, expectedWindow) {
+async function runBatch(
+  steps,
+  localOnly,
+  resolveStep,
+  expectedWindow,
+  skipBefore = false,
+) {
   if (executing === epoch || reviewing())
     throw Error("Paused · Another action is pending.");
   const token = (executing = epoch);
   countInput();
   try {
-    return await execute(steps, localOnly, resolveStep, expectedWindow);
+    return await execute(
+      steps,
+      localOnly,
+      resolveStep,
+      expectedWindow,
+      skipBefore,
+    );
   } finally {
     if (executing === token) executing = undefined;
   }
@@ -1794,7 +1809,13 @@ async function keyboardTarget(signal, check, expected) {
   if (!target) throw new Changed("Paused · The target changed. Ask again.");
   return target;
 }
-async function execute(steps, localOnly, resolveStep, expectedWindow) {
+async function execute(
+  steps,
+  localOnly,
+  resolveStep,
+  expectedWindow,
+  skipBefore = false,
+) {
   disarm();
   if (!localOnly) shortcuts.reset();
   const token = epoch;
@@ -1861,12 +1882,12 @@ async function execute(steps, localOnly, resolveStep, expectedWindow) {
       status(doing(s));
       const windowAction = operations.includes(a)
         ? planWindow(
-            s.text,
-            a,
-            process.platform === "win32"
-              ? screen.dipToScreenRect(null, primary().workArea)
-              : primary().workArea,
-          )
+          s.text,
+          a,
+          process.platform === "win32"
+            ? screen.dipToScreenRect(null, primary().workArea)
+            : primary().workArea,
+        )
         : null;
       // An approval can move the pointer away from the intended click.
       if ((!localOnly || hub) && a.includes("click") && s.x == null) {
@@ -1921,29 +1942,30 @@ async function execute(steps, localOnly, resolveStep, expectedWindow) {
           : null;
       const before =
         localOnly &&
-        !(
-          hub &&
-          [
-            "type",
-            "press",
-            "click",
-            "right_click",
-            "double_click",
-            "record",
-            "copy_region",
-            "save_screenshot",
-            "close_window",
-          ].includes(a)
-        )
+        (skipBefore ||
+          !(
+            hub &&
+            [
+              "type",
+              "press",
+              "click",
+              "right_click",
+              "double_click",
+              "record",
+              "copy_region",
+              "save_screenshot",
+              "close_window",
+            ].includes(a)
+          ))
           ? {}
           : await guard.before(s, check, {
-              retargeted,
-              requireReview:
-                (!!resolveStep && reviewMode() !== "never") || askNext,
-              usePointer:
-                process.platform === "win32" &&
-                !require("./controls/windows").nativeHelperPath(),
-            });
+            retargeted,
+            requireReview:
+              (!!resolveStep && reviewMode() !== "never") || askNext,
+            usePointer:
+              process.platform === "win32" &&
+              !require("./controls/windows").nativeHelperPath(),
+          });
       if (token !== epoch) throw Error("Cancelled");
       approved = !!before.reviewed;
       // The guard looked again and found the named control somewhere else.
@@ -2210,16 +2232,16 @@ async function execute(steps, localOnly, resolveStep, expectedWindow) {
         throw Error("Allow Accessibility in Settings to control apps.");
       const p = s.x != null &&
         (a === "move" || pointerInput) && {
-          x:
-            bounds.x +
-            Math.min(bounds.width - 1, Math.round((s.x * bounds.width) / 1000)),
-          y:
-            bounds.y +
-            Math.min(
-              bounds.height - 1,
-              Math.round((s.y * bounds.height) / 1000),
-            ),
-        };
+        x:
+          bounds.x +
+          Math.min(bounds.width - 1, Math.round((s.x * bounds.width) / 1000)),
+        y:
+          bounds.y +
+          Math.min(
+            bounds.height - 1,
+            Math.round((s.y * bounds.height) / 1000),
+          ),
+      };
       if (ownPointer && (a === "move" || pointerInput)) {
         // Without a place, it means where the person is pointing.
         const at = p || (await check());
@@ -2687,11 +2709,11 @@ function connect(voiceSession = false) {
       message.startsWith("Paused · ")
         ? stop(message)
         : finish(
-            latin(tr(message)),
-            acted && message.length <= 48 && !/[\n?]/.test(message)
-              ? "done"
-              : "reply",
-          ),
+          latin(tr(message)),
+          acted && message.length <= 48 && !/[\n?]/.test(message)
+            ? "done"
+            : "reply",
+        ),
     missed: () => finish(tr("Didn’t catch that. Try again?"), "missed"),
     preview: () => visibility?.restore(),
     error: stop,
@@ -3072,7 +3094,7 @@ ipcMain.on("next", (event, act) => {
     act === "retry" || local
       ? request
       : "Carry on with this request. Part of it may already be done, so look at the screen first: " +
-          request,
+      request,
   );
 });
 // Windows: a Chrome window already showing the site gets the new address in
@@ -3619,9 +3641,9 @@ else
             const cleaned = Array.isArray(excludeApps)
               ? excludeApps.map((s) => String(s).trim()).filter(Boolean)
               : String(excludeApps || "")
-                  .split(",")
-                  .map((s) => s.trim())
-                  .filter(Boolean);
+                .split(",")
+                .map((s) => s.trim())
+                .filter(Boolean);
             change("privateApp", String(privateApp || "").trim());
             change("excludeApps", cleaned);
           },

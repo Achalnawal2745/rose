@@ -29,7 +29,7 @@ function desktop(platform, reviewMode) {
     electron: {
       app: { requestSingleInstanceLock: () => false, quit() {}, on() {} },
       ipcMain,
-      globalShortcut: { unregister() {} },
+      globalShortcut: { isRegistered: () => false, unregister() {} },
       screen: {
         getPrimaryDisplay: () => ({ bounds }),
         getCursorScreenPoint: () => ({ x: state.x, y: state.y ?? 500 }),
@@ -74,6 +74,9 @@ function desktop(platform, reviewMode) {
       return {
         act,
         runBatch,
+        withHub() {
+          hub = { notify() {} };
+        },
         localClick() {
           hub = { notify() {} };
           return act([{ action: "click" }], true);
@@ -318,4 +321,43 @@ test("a blocked workflow step cannot be reported as completed", async () => {
     /Keyboard blocked/,
   );
   assert.deepEqual(desk.keys, []);
+});
+
+test("calculator keystrokes with skipBefore ignore display frame changes even when hub is active", async () => {
+  const desk = desktop("win32", "matters");
+  desk.withHub();
+  const basePress = desk.driver.press;
+  desk.driver.press = (text) => {
+    desk.frame++;
+    return basePress(text);
+  };
+  await assert.rejects(
+    desk.runBatch(
+      [
+        { action: "press", text: "escape" },
+        { action: "press", text: "9" },
+        { action: "press", text: "multiply" },
+      ],
+      true,
+    ),
+    /target changed/i,
+  );
+  desk.keys.length = 0;
+  await desk.runBatch(
+    [
+      { action: "press", text: "escape" },
+      { action: "press", text: "9" },
+      { action: "press", text: "multiply" },
+      { action: "press", text: "5" },
+      { action: "press", text: "=" },
+    ],
+    true,
+    undefined,
+    undefined,
+    true,
+  );
+  assert.deepEqual(
+    desk.keys.map(([, key]) => key),
+    ["escape", "9", "multiply", "5", "="],
+  );
 });
