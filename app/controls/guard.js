@@ -80,6 +80,8 @@ function repeats(attempt, retry) {
 }
 const asClick = ({ x, y }) => ({ action: "click", x, y });
 const changedMessage = "Paused · The target changed. Ask again.";
+const needsFocus =
+  "Paused · Click the window on the shared screen, then carry on.";
 // The screen moved on before input was sent. Nothing was clicked or typed,
 // so the caller can look again instead of stopping the person.
 class Changed extends Error {
@@ -173,6 +175,7 @@ class Guard {
     clicks = () => null,
     strokes = () => null,
     inFront = () => null,
+    multiple = () => false,
   }) {
     Object.assign(this, {
       access,
@@ -187,6 +190,7 @@ class Guard {
       clicks,
       strokes,
       inFront,
+      multiple,
     });
     this.reset();
   }
@@ -218,6 +222,8 @@ class Guard {
     // Words typed for one request must never appear in a question about another.
     this.typed = null;
     this.typedBefore = false;
+    this.backgroundWindow = this.backgroundAnchor = null;
+    this.concurrent = false;
   }
   get signal() {
     return this.controller.signal;
@@ -264,16 +270,90 @@ class Guard {
   hands() {
     return { clicks: this.clicks() ?? null, strokes: this.strokes() ?? null };
   }
-  map() {
+  map(at = this.backgroundAnchor) {
     const bounds = this.bounds();
-    const snapshot = bounds
-      ? this.access.run("snapshot")
-      : Promise.resolve(null);
+    const { signal } = this;
+    const snapshot = (async () => {
+      if (!bounds) return null;
+      if (!at && this.multiple()) {
+        const away = await this.otherScreen();
+        if (signal.aborted || away == null) return null;
+        if (away)
+          at = {
+            x: Math.floor(bounds.x + bounds.width / 2),
+            y: Math.floor(bounds.y + bounds.height / 2),
+          };
+      }
+      const found = await this.access.run("snapshot", at ? { at } : {});
+      if (signal.aborted) return null;
+      if (at && found?.window) {
+        this.backgroundWindow ??= found.window;
+        if (this.backgroundWindow !== found.window) return null;
+        this.backgroundAnchor = at;
+      }
+      return found;
+    })();
     this.looked = snapshot.then(
       (s) => s?.window || "",
       () => "",
     );
-    return snapshot.then((s) => (bounds ? controlMap(s, bounds) : []));
+    return snapshot.then((s) => {
+      const items = bounds ? controlMap(s, bounds) : [];
+      if (at) for (const item of items) item.target.at = at;
+      return items;
+    });
+  }
+  // Only a window entirely outside the shared display counts as separate.
+  // A window straddling displays, or an unknown keyboard target, is ambiguous.
+  async otherScreen() {
+    const { frame, field } = (await this.focused()) ?? {};
+    if (!frame) return null;
+    const inside = (box) =>
+      box.x >= 0 &&
+      box.y >= 0 &&
+      box.x + box.w <= 1000 &&
+      box.y + box.h <= 1000;
+    if (!overlap(frame, everything) && !overlap(field, everything)) return true;
+    if (inside(frame) && (!field || inside(field))) return false;
+    return null;
+  }
+  // When the person types in another window, the only safe click is a native
+  // press on a visible button outside that window. Never retarget a known
+  // control. A second window can be visible beside the one with the keyboard.
+  async backgroundButton(step, item, observation) {
+    const { signal } = this;
+    if (!observation || step.action !== "click" || step.x == null) stale();
+    const { frame } = (await this.focused()) ?? {};
+    signal.throwIfAborted();
+    if (
+      !frame ||
+      (step.x >= frame.x &&
+        step.x < frame.x + frame.w &&
+        step.y >= frame.y &&
+        step.y < frame.y + frame.h)
+    )
+      stale();
+    if (!item && !this.backgroundWindow) {
+      const bounds = this.bounds();
+      if (!bounds) stale();
+      const at = {
+        x: Math.floor(bounds.x + (step.x * bounds.width) / 1000),
+        y: Math.floor(bounds.y + (step.y * bounds.height) / 1000),
+      };
+      const controls = await this.map(at);
+      signal.throwIfAborted();
+      item = hit(controls, step.x, step.y);
+    }
+    if (!centerButton(step, item)) throw Error(needsFocus);
+    const { control, window } = item.target;
+    this.backgroundWindow ??= window;
+    if (this.backgroundWindow !== window) stale();
+    item.target.at ??= {
+      x: Math.floor(control.x + control.width / 2),
+      y: Math.floor(control.y + control.height / 2),
+    };
+    this.backgroundAnchor = item.target.at;
+    return item;
   }
   // Who would get a key now. Only an opaque ID and a place, never a name or text.
   async focused() {
@@ -474,7 +554,12 @@ class Guard {
   async before(
     step,
     check,
-    { requireReview = false, usePointer = false, retargeted = false } = {},
+    {
+      requireReview = false,
+      usePointer = false,
+      retargeted = false,
+      background = false,
+    } = {},
   ) {
     const { signal, observation } = this;
     this.cached = null;
@@ -494,11 +579,18 @@ class Guard {
         "Nothing was sent: the active focus may have moved. Look at the new screenshot first.",
       );
     const click = step.action.includes("click");
-    const item =
+    let item =
       click && step.x != null && observation
         ? hit(await (observation.map ??= this.map()), step.x, step.y)
         : null;
     signal.throwIfAborted();
+    if (background) {
+      // No global pointer fallback, even if the helper times out. A person
+      // may have switched apps since the picture, so bind that same button
+      // to its original window and hit-test it again without raising it.
+      item = await this.backgroundButton(step, item, observation);
+      signal.throwIfAborted();
+    } else if (item?.target.at) stale();
     if (mutates(step)) {
       this.attempt = signature(step, item);
       if (repeats(this.attempt, this.retry))
@@ -539,7 +631,7 @@ class Guard {
       this.observation = { frame, map: null, focus: seen };
     // A saved sequence can outlive the connection for which someone
     // reduced model prompts. Always review its sensitive steps.
-    const app = review ? this.front() : null;
+    const app = review && !background ? this.front() : null;
     const kind = review ? cost(step, { item, app }) : null;
     let reviewed = false;
     // Clicking Allow, or pressing its shortcut, is the person's doing too, but
@@ -658,8 +750,9 @@ class Guard {
       }
       if (paused) throw paused;
       signal.throwIfAborted();
-      // The button didn't answer in time and nothing was pressed. The pointer
-      // clicks it instead, if it still looks the same.
+      // Only a foreground button can fall back to the real pointer, and
+      // only if the helper confirms it didn't send anything.
+      if (ok === "unsent" && background) throw Error(needsFocus);
       if (ok === "unsent")
         return { frame, target: item.target, unanswered: true, reviewed };
       // A timed-out activation may have succeeded. Never send a second click.
@@ -918,4 +1011,11 @@ class Guard {
       : changed;
   }
 }
-module.exports = { Guard, Changed, needsReview, mutates, missedClick };
+module.exports = {
+  Guard,
+  Changed,
+  needsReview,
+  mutates,
+  missedClick,
+  needsFocus,
+};

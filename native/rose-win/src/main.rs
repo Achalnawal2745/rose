@@ -191,7 +191,12 @@ fn main() {
                 let Some(eng) = engine.as_mut() else {
                     reply_err!("capture engine unavailable");
                 };
-                match eng.capture_frame(private_hwnd, req.display, req.last_hash.as_deref()) {
+                match eng.capture_frame(
+                    private_hwnd,
+                    req.display,
+                    req.display_rect,
+                    req.last_hash.as_deref(),
+                ) {
                     Ok(resp) => {
                         reply_ok!(resp);
                         continue;
@@ -209,10 +214,12 @@ fn main() {
                 continue;
             }
 
+            let anchor = req.at.map(|p| (p.x, p.y));
             let mut view = match win::ActiveView::init(
                 req.self_pid,
                 req.private_app.as_deref(),
                 &req.exclude_apps,
+                anchor,
             ) {
                 Ok(v) => v,
                 Err(e) => reply_err!(e),

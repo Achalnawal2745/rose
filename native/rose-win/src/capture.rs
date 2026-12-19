@@ -438,19 +438,38 @@ impl CaptureEngine {
         &mut self,
         window_only: Option<HWND>,
         display: Option<u32>,
+        display_rect: Option<[i32; 4]>,
         client_last_hash: Option<&str>,
     ) -> Result<CaptureResponse, String> {
         use base64::Engine;
 
         let monitors = enumerate_monitors();
         let displays = monitors.len();
+        let resolved_display = if window_only.is_none() {
+            if let Some([dx, dy, dw, dh]) = display_rect {
+                let idx = monitors
+                    .iter()
+                    .position(|(_, _, r)| {
+                        r.left == dx
+                            && r.top == dy
+                            && (r.right - r.left) == dw
+                            && (r.bottom - r.top) == dh
+                    })
+                    .ok_or_else(|| "capture: selected display not found".to_string())?;
+                Some((idx + 1) as u32)
+            } else {
+                display
+            }
+        } else {
+            display
+        };
         let interop: IGraphicsCaptureItemInterop =
             windows::core::factory::<GraphicsCaptureItem, IGraphicsCaptureItemInterop>()
                 .map_err(err("interop"))?;
 
         let key = match window_only {
             Some(hwnd) => hwnd.0 as isize,
-            None => -(display.unwrap_or(1).max(1) as isize),
+            None => -(resolved_display.unwrap_or(1).max(1) as isize),
         };
 
         // Close old streams from other targets/modes so Windows keeps only the active border.
@@ -480,7 +499,7 @@ impl CaptureEngine {
                     None,
                 ),
                 None => {
-                    let idx = display.unwrap_or(1).saturating_sub(1) as usize;
+                    let idx = resolved_display.unwrap_or(1).saturating_sub(1) as usize;
                     let &(mon, _, rect) = monitors
                         .get(idx)
                         .or_else(|| monitors.first())

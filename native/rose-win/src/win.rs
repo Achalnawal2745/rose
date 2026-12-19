@@ -179,6 +179,7 @@ struct CachedItem {
 
 pub struct ActiveView {
     hwnd: HWND,
+    anchor: Option<POINT>,
     owner_pid: u32,
     self_pid: u32,
     win_rect: RECT,
@@ -198,34 +199,52 @@ impl ActiveView {
         self_pid: u32,
         private_app: Option<&str>,
         exclude_apps: &[String],
+        at: Option<(i32, i32)>,
     ) -> Result<Self, String> {
         if self_pid == 0 {
             return Err("invalid self pid".into());
         }
         init_thread_com_and_dpi();
 
-        // SAFETY: foreground window query.
-        let hwnd = unsafe { GetForegroundWindow() };
+        let anchor = at.map(|(x, y)| POINT { x, y });
+        let fg = unsafe { GetForegroundWindow() };
+        let hwnd = match anchor {
+            Some(pt) => {
+                if fg.0.is_null() {
+                    return Err("no foreground window".into());
+                }
+                let hit = unsafe { WindowFromPoint(pt) };
+                if hit.0.is_null() {
+                    return Err("no window at anchor".into());
+                }
+                let root = unsafe { GetAncestor(hit, GA_ROOT) };
+                if root.0.is_null() || root == fg {
+                    return Err("anchor is not a separate background window".into());
+                }
+                root
+            }
+            None => fg,
+        };
         if hwnd.0.is_null() {
-            return Err("no foreground window".into());
+            return Err("no target window".into());
         }
         let owner_pid = pid_of(hwnd);
         if owner_pid == 0 || owner_pid == self_pid {
-            return Err("foreground window belongs to self or invalid pid".into());
+            return Err("window belongs to self or invalid pid".into());
         }
         let owner_name = process_name(owner_pid).unwrap_or_default();
         if let Some(filter) = private_app.map(str::trim).filter(|s| !s.is_empty()) {
             if !app_matches(&owner_name, filter) {
-                return Err("foreground app does not match private lock".into());
+                return Err("target app does not match private lock".into());
             }
         }
         if is_excluded(&owner_name, exclude_apps) {
-            return Err("foreground app is excluded".into());
+            return Err("target app is excluded".into());
         }
 
-        // SAFETY: visibility, iconic, cloaked, and tool-window checks on foreground window.
+        // SAFETY: visibility, iconic, cloaked, and tool-window checks on target window.
         if !window_eligible(hwnd) {
-            return Err("foreground window not visible or cloaked".into());
+            return Err("target window not visible or cloaked".into());
         }
         let mut win_rect = RECT::default();
         // SAFETY: valid out RECT pointer.
@@ -280,6 +299,7 @@ impl ActiveView {
 
         Ok(Self {
             hwnd,
+            anchor,
             owner_pid,
             self_pid,
             win_rect,
@@ -296,10 +316,21 @@ impl ActiveView {
     }
 
     pub fn is_active(&self) -> bool {
-        // SAFETY: Win32 foreground window verification including cloaked check.
+        // SAFETY: Win32 foreground/anchor window verification including cloaked check.
         unsafe {
+            let fg = GetForegroundWindow();
+            let visible = match self.anchor {
+                Some(pt) => {
+                    let hit = WindowFromPoint(pt);
+                    !fg.0.is_null()
+                        && fg != self.hwnd
+                        && !hit.0.is_null()
+                        && GetAncestor(hit, GA_ROOT) == self.hwnd
+                }
+                None => fg == self.hwnd,
+            };
             !self.hwnd.0.is_null()
-                && GetForegroundWindow() == self.hwnd
+                && visible
                 && pid_of(self.hwnd) == self.owner_pid
                 && window_eligible(self.hwnd)
         }

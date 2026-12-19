@@ -88,6 +88,7 @@ public sealed class ActiveWindow {
   public string window;
   public List<ControlInfo> controls = new List<ControlInfo>();
   readonly IntPtr handle;
+  readonly Pixel? anchor;
   readonly int owner, self;
   readonly AutomationElement root;
   readonly CacheRequest cache = new CacheRequest();
@@ -105,12 +106,17 @@ public sealed class ActiveWindow {
     }
   }
 
-  public ActiveWindow(int self) {
+  public ActiveWindow(int self) : this(self, null) {}
+
+  public ActiveWindow(int self, int x, int y) : this(self, new Pixel { x = x, y = y }) {}
+
+  ActiveWindow(int self, Pixel? point) {
     this.self = self;
     // PER_MONITOR_AWARE_V2 keeps the native hit test in UIA physical pixels.
     if (SetThreadDpiAwarenessContext(new IntPtr(-4)) == IntPtr.Zero)
       throw new InvalidOperationException();
-    handle = GetForegroundWindow();
+    anchor = point;
+    handle = point.HasValue ? GetAncestor(WindowFromPoint(point.Value), 2) : GetForegroundWindow();
     GetWindowThreadProcessId(handle, out owner);
     if (self <= 0 || owner == self || owner <= 0 || !Active()) throw new InvalidOperationException();
     root = AutomationElement.FromHandle(handle);
@@ -128,7 +134,11 @@ public sealed class ActiveWindow {
 
   public bool Active() {
     int pid;
-    return handle != IntPtr.Zero && GetForegroundWindow() == handle &&
+    var front = GetForegroundWindow();
+    bool visible = anchor.HasValue ?
+      front != IntPtr.Zero && front != handle && GetAncestor(WindowFromPoint(anchor.Value), 2) == handle :
+      front == handle;
+    return handle != IntPtr.Zero && visible &&
       GetWindowThreadProcessId(handle, out pid) != 0 && pid == owner &&
       IsWindowVisible(handle) && IsWindowEnabled(handle) && !IsIconic(handle);
   }
@@ -332,7 +342,11 @@ if ($request.follow) {
 }
 # Starting took until here. From now on the app is being asked.
 $writer.WriteLine('"ready"')
-$view = [ActiveWindow]::new($request.self)
+if ($request.at) {
+  $view = [ActiveWindow]::new($request.self, $request.at.x, $request.at.y)
+} else {
+  $view = [ActiveWindow]::new($request.self)
+}
 if ($request.window) {
   if ($request.window -cne $view.window) { exit 1 }
   $view.Probe($request.x, $request.y)
@@ -582,12 +596,25 @@ function runNativeCommand(payload, timeoutMs = 1800) {
 }
 
 async function captureFrame(privateApp = lockConfig.privateApp, display) {
-  const key = `${privateApp || ""}:${display || 1}`;
+  const rect =
+    display &&
+    typeof display === "object" &&
+    [display.x, display.y, display.width, display.height].every(
+      Number.isSafeInteger,
+    )
+      ? [display.x, display.y, display.width, display.height]
+      : null;
+  const displayKey = rect ? rect.join(",") : display || 1;
+  const key = `${privateApp || ""}:${displayKey}`;
   const res = await runNativeCommand(
     {
       capture: true,
       ...(privateApp ? { private_app: privateApp } : {}),
-      ...(Number.isInteger(display) && display > 0 ? { display } : {}),
+      ...(rect
+        ? { display_rect: rect }
+        : Number.isInteger(display) && display > 0
+          ? { display }
+          : {}),
       ...(lastCapture.key === key && lastCapture.hash ? { last_hash: lastCapture.hash } : {}),
     },
     2600,
@@ -717,6 +744,16 @@ function createAdapter(
     if (!start || signal?.aborted) return Promise.resolve(failure);
     const nativeBin = useNative ? nativeHelperPath() : null;
     const request = { self: process.pid };
+    if (options?.at) {
+      const { x, y } = options.at;
+      if (
+        ![x, y].every(
+          (v) => Number.isSafeInteger(v) && Math.abs(v) <= 1_000_000,
+        )
+      )
+        return Promise.resolve(failure);
+      request.at = { x, y };
+    }
     if (useNative && lockConfig.privateApp)
       request.private_app = lockConfig.privateApp;
     if (useNative && lockConfig.excludeApps.length)

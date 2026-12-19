@@ -14,6 +14,12 @@ pub mod control_type {
     pub const SPLIT_BUTTON: i32 = 50031;
 }
 
+#[derive(Debug, Clone, Copy, Deserialize)]
+pub struct PointArg {
+    pub x: i32,
+    pub y: i32,
+}
+
 #[derive(Debug, Deserialize)]
 pub struct Request {
     /// When present, rose-win runs in persistent NDJSON daemon mode and echoes `id`.
@@ -23,6 +29,7 @@ pub struct Request {
     pub window: Option<String>,
     pub x: Option<i32>,
     pub y: Option<i32>,
+    pub at: Option<PointArg>,
     #[serde(default)]
     pub press: bool,
     #[serde(default)]
@@ -34,6 +41,7 @@ pub struct Request {
     #[serde(default)]
     pub stop_capture: bool,
     pub display: Option<u32>,
+    pub display_rect: Option<[i32; 4]>,
     pub last_hash: Option<String>,
     #[serde(default)]
     pub bg_click: bool,

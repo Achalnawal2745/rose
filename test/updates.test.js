@@ -111,6 +111,7 @@ function fixture(answers, overrides = {}) {
     },
     engine: () => engine,
     busy: () => false,
+    installs: () => true,
     beforeRestart: () => events.push("stop"),
     ...overrides,
   });
@@ -176,7 +177,6 @@ async function daily(answers = [], overrides = {}) {
   const offers = [];
   const all = fixture(answers, {
     offered: () => offers.push(all.client.offer?.version),
-    installs: () => true,
     ...overrides,
   });
   all.client.schedule(true);
@@ -237,6 +237,20 @@ test("a copy that can’t replace itself gets a link and no download", async () 
   assert.deepEqual(events, []);
   await client.page();
   assert.equal(opened, releaseBase + "/tag/v0.10.1");
+});
+test("Check now on a packaged copy that can’t install offers only the release page", async () => {
+  const opened = [];
+  const { client, events } = fixture([false, true], {
+    installs: () => false,
+    shell: { openExternal: async (url) => opened.push(url) },
+  });
+  await client.check();
+  assert.deepEqual(events, ["View release"]);
+  assert.deepEqual(opened, []);
+  await client.check();
+  assert.deepEqual(events, ["View release", "View release"]);
+  assert.deepEqual(opened, [releaseBase + "/tag/v0.10.1"]);
+  assert.equal(client.ready, undefined);
 });
 test("a daily check that fails says nothing and tries again", async () => {
   const { client, events, engine, offers } = await daily();

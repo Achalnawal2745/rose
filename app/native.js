@@ -3,6 +3,7 @@ const ffi = require("koffi");
 const {
   filterIdleKeyState,
   windowsKeys,
+  windowsKeyboard,
   windowsTyping,
   windowsClick,
   countPresses,
@@ -153,12 +154,13 @@ function windows() {
   const tick = ffi.load("kernel32.dll").func("uint32_t GetTickCount()");
   const info = Buffer.alloc(8);
   info.writeUInt32LE(info.length);
-  const held = countPresses(
+  const keyboard = windowsKeyboard(
     filterIdleKeyState(
       lib.func("int16_t GetAsyncKeyState(int)"),
       () => (lastInput(info) ? (tick() - info.readUInt32LE(4)) >>> 0 : 0),
     ),
   );
+  const held = countPresses(keyboard);
   const strokes = countStrokes(held);
   const metric = lib.func("int GetSystemMetrics(int)");
   const clip = lib.func("int ClipCursor(const void *)");
@@ -195,6 +197,7 @@ function windows() {
       );
     },
     typing: () => windowsTyping(held),
+    beginInput: keyboard.begin,
     spaceKey: windowsSpaceKey(held),
     pressing: () => [1, 2, 4].some((button) => held(button) < 0),
     clicks: () => held.clicks(),
@@ -291,17 +294,25 @@ driver.press = (value) => {
     throw Error("Unsupported shortcut");
   let mask = 0;
   const held = [];
+  let releaseError;
   try {
     for (const k of chord) {
-      mask |= modifiers[k] || 0;
-      driver.key(keys[k][mac ? 0 : 1], true, mask);
+      const flags = mask | (modifiers[k] || 0);
+      driver.key(keys[k][mac ? 0 : 1], true, flags);
+      mask = flags;
       held.unshift(k);
     }
   } finally {
     for (const k of held) {
       mask &= ~(modifiers[k] || 0);
-      driver.key(keys[k][mac ? 0 : 1], false, mask);
+      try {
+        driver.key(keys[k][mac ? 0 : 1], false, mask);
+      } catch (error) {
+        // Attempt every remaining release without masking a failed press.
+        releaseError ??= error;
+      }
     }
   }
+  if (releaseError) throw releaseError;
 };
 module.exports = driver;

@@ -7,6 +7,7 @@ const {
   watchMovement,
   watchSettling,
   alignWindowsPointer,
+  windowsKeyboard,
   windowsTyping,
   filterIdleKeyState,
   windowsClick,
@@ -40,7 +41,8 @@ test("stale Windows state never masks fresh typing, stop, mouse or modifier keys
 
 test("latched media play/pause does not block commands or mask a real takeover", async () => {
   const down = new Set([0xb3]);
-  const held = (key) => (down.has(key) ? -32768 : 0);
+  const held = windowsKeyboard((key) => (down.has(key) ? -32768 : 0));
+  held.begin();
   const options = {
     signal: new AbortController().signal,
     interrupted: () => false,
@@ -57,6 +59,10 @@ test("latched media play/pause does not block commands or mask a real takeover",
     );
     down.delete(key);
   }
+  down.delete(0xb3);
+  assert.equal(windowsTyping(held), false);
+  down.add(0xb3);
+  assert.equal(windowsTyping(held), true);
 });
 
 test("Windows gamepad state cannot masquerade as typing or mask real keys", () => {
