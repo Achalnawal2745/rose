@@ -530,3 +530,24 @@ test("disabled daily checks make no request and manual checks recover from offli
   await client.scan();
   assert.equal(client.status.phase, "current");
 });
+
+test("GitHub API 403 rate limit falls back cleanly to releases/latest", async () => {
+  const { client } = fixture([], {
+    platform: "win32",
+    arch: "x64",
+    request: async (url) => {
+      if (catalogPrefix.test(url)) return new Response("rate limit", { status: 403 });
+      if (url === releaseBase + "/latest")
+        return new Response(null, {
+          status: 302,
+          headers: { location: releaseBase + "/tag/v0.10.1" },
+        });
+      if (url === releaseBase + "/download/v0.10.1/latest.yml")
+        return new Response("version: 0.10.1\nfiles:\n  - url: Rose-0.10.1-win-x64-Setup.exe\n");
+      throw Error("unexpected URL " + url);
+    },
+  });
+  await client.scan();
+  assert.equal(client.status.phase, "available");
+  assert.equal(client.status.version, "0.10.1");
+});

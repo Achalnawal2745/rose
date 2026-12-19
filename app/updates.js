@@ -1,6 +1,7 @@
 const fs = require("node:fs");
 const path = require("node:path");
 const { translate } = require("./i18n");
+const logger = require("./logger");
 // Releases come from this project's own GitHub repository.
 const repository = /github\.com\/([^/]+\/[^/.]+)/.exec(
   require("../package.json").repository.url,
@@ -16,6 +17,17 @@ function newer(a, b) {
   for (let i = 0; i < 3; i++)
     if (after[i] !== before[i]) return after[i] > before[i];
   return false;
+}
+
+function platformTarget(platform, arch) {
+  return {
+    darwin: ["mac-" + arch + ".zip", "latest-mac.yml"],
+    win32: ["win-" + arch + "-Setup.exe", "latest.yml"],
+    linux: [
+      "linux-" + arch + ".AppImage",
+      arch === "x64" ? "latest-linux.yml" : "latest-linux-" + arch + ".yml",
+    ],
+  }[platform];
 }
 
 // The newest release can target just one OS. Never offer a prerelease,
@@ -46,14 +58,7 @@ function findUpdate(releases, current, platform, arch) {
         .filter((a) => a?.state === "uploaded" && typeof a.name === "string")
         .map((a) => a.name),
     );
-    const target = {
-      darwin: ["mac-" + arch + ".zip", "latest-mac.yml"],
-      win32: ["win-" + arch + "-Setup.exe", "latest.yml"],
-      linux: [
-        "linux-" + arch + ".AppImage",
-        arch === "x64" ? "latest-linux.yml" : "latest-linux-" + arch + ".yml",
-      ],
-    }[platform];
+    const target = platformTarget(platform, arch);
     if (!target) continue;
     const prefix = "Rose-" + version + "-";
     const file = prefix + target[0];
@@ -182,7 +187,8 @@ class Updates {
         this.notified = candidate.version;
         this.announce?.(candidate.version);
       }
-    } catch {
+    } catch (e) {
+      logger.warn("updates", e?.message || "update check failed");
       if (this.status?.phase === "checking" || !this.offer) {
         this.offer = null;
         this.publish("offline");
@@ -236,6 +242,43 @@ class Updates {
       github + (update ? "/tag/v" + update.version : ""),
     );
   }
+  async latestFromWeb() {
+    const target = platformTarget(this.platform, this.arch);
+    if (!target) return undefined;
+    const head = await this.request(github + "/latest", {
+      redirect: "manual",
+      signal: AbortSignal.timeout(12000),
+    });
+    const loc = head.headers?.get?.("location") || head.url || "";
+    const m = /\/releases\/tag\/v(\d+\.\d+\.\d+)$/.exec(loc.trim());
+    if (!m) throw Error("Cannot reach GitHub Releases.");
+    const version = m[1];
+    if (!versionPattern.test(version) || !newer(version, this.current))
+      return undefined;
+    const file = "Rose-" + version + "-" + target[0];
+    const manifestUrl = github + "/download/v" + version + "/" + target[1];
+    const yml = await this.request(manifestUrl, {
+      signal: AbortSignal.timeout(12000),
+    });
+    if (!yml.ok) return undefined;
+    const body = await yml.text();
+    if (!body.includes("version: " + version) || !body.includes(file))
+      return undefined;
+    return findUpdate(
+      [
+        {
+          tag_name: "v" + version,
+          assets: [
+            { name: file, state: "uploaded" },
+            { name: target[1], state: "uploaded" },
+          ],
+        },
+      ],
+      this.current,
+      this.platform,
+      this.arch,
+    );
+  }
   async latest() {
     const response = await this.request(catalog, {
       headers: {
@@ -245,6 +288,10 @@ class Updates {
       redirect: "error",
       signal: AbortSignal.timeout(12000),
     });
+    if (response.status === 403 || response.status === 429) {
+      logger.warn("updates", "GitHub API returned " + response.status + "; falling back to releases/latest");
+      return this.latestFromWeb();
+    }
     if (!response.ok) throw Error("Cannot reach GitHub Releases.");
     return findUpdate(
       await response.json(),
