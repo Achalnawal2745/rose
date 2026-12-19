@@ -104,6 +104,8 @@ function shortcut(text, platform, frontApp = null) {
       return press(platform === "darwin" ? "primary+[" : "alt+left");
     if (/^(?:reload|refresh)(?: (?:the|this) page| page)?$/.test(text))
       return press("primary+r");
+    if (/^close (?:(?:this|the) )?(?:(?:current|active|open) )?tab$/.test(text))
+      return press("primary+w");
     if (
       /^(?:(?:pause|play|resume)(?: (?:the|this|it))? video|(?:pause|play) it)$/.test(
         text,

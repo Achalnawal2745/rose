@@ -200,3 +200,29 @@ test("logger.turn writes redacted per-turn JSONL records", () => {
   assert.ok(!lines[0].heard.includes("sk-testsecret"));
   fs.rmSync(tmp, { recursive: true, force: true });
 });
+
+test("closing a browser tab uses primary+w instead of close_window", () => {
+  for (const phrase of [
+    "close tab",
+    "close this tab",
+    "close the current tab",
+    "tab band karo",
+    "is tab ko band kar do",
+    "ye tab close karo",
+    "टैब बंद करो",
+  ]) {
+    assert.deepEqual(
+      local(phrase, "auto", "win32", { id: "chrome.exe" }),
+      { action: "press", text: "primary+w" },
+      phrase,
+    );
+  }
+  assert.equal(
+    local("close this tab", "auto", "win32", { id: "notepad.exe" }),
+    undefined,
+  );
+  assert.deepEqual(local("close chrome", "auto", "win32", { id: "chrome.exe" }), {
+    action: "close_window",
+    text: "chrome",
+  });
+});

@@ -6,7 +6,7 @@ const { instructions } = require("./realtime");
 function prompt(preferences) {
   return (
     instructions +
-    "\nFor Hinglish, 'Chrome band kar de' means close_window with text chrome. 'Left side laga do' means snap_left. Use these native window actions instead of keyboard shortcuts. For 'Connect pe click karo', locate the visible Connect button in the latest frame and click it. Complete each part of the user's request in order, checking the new screen before continuing. Do not stop at a verbal promise." +
+    "\nFor Hinglish, 'Chrome band kar de' means close_window with text chrome, whereas 'tab band karo' or 'close this tab' means press primary+w (never close_window). 'Left side laga do' means snap_left. Use these native window actions instead of keyboard shortcuts for whole windows. For 'Connect pe click karo', locate the visible Connect button in the latest frame and click it. Complete each part of the user's request in order, checking the new screen before continuing. Do not stop at a verbal promise." +
     "\nYou receive a live desktop view. Wait for a spoken or typed request. Never act on a screen change alone. Call desktop immediately without narration. Wait for its result and the new screen before the next batch. For a single action, call the tool once. Do not repeat a scroll, keypress, click or label while the interface is updating. After success reply with one short sentence.\nUser preferences: " +
     (preferences || "")
   );
