@@ -2,6 +2,8 @@ const { setTimeout: wait } = require("node:timers/promises");
 const apps = {
   chrome: ["chrome.exe", "Google Chrome"],
   edge: ["msedge.exe", "Microsoft Edge"],
+  firefox: ["firefox.exe", "Firefox"],
+  brave: ["brave.exe", "Brave Browser"],
   notepad: ["notepad.exe", "TextEdit"],
   calculator: ["calculatorapp.exe", "Calculator"],
   files: ["explorer.exe", "Finder"],
@@ -10,6 +12,11 @@ const apps = {
   excel: ["excel.exe", "Microsoft Excel"],
   slack: ["slack.exe", "Slack"],
   spotify: ["spotify.exe", "Spotify"],
+  settings: ["systemsettings.exe", "System Settings"],
+  camera: ["windowscamera.exe", "Photo Booth"],
+  whatsapp: ["whatsapp.exe", "WhatsApp"],
+  teams: ["ms-teams.exe", "Microsoft Teams"],
+  terminal: ["windowsterminal.exe", "Terminal"],
 };
 const operations = [
   "close_window",
@@ -33,7 +40,7 @@ const titled = {
 };
 function matchesWindow({ exe, cls, title }, app) {
   if (app === "files" && cls !== "CabinetWClass") return false;
-  if (["chrome", "edge"].includes(app) && cls !== "Chrome_WidgetWin_1")
+  if (["chrome", "edge", "brave"].includes(app) && cls !== "Chrome_WidgetWin_1")
     return false;
   const id = String(exe || "").toLowerCase();
   if (!id) return false;
@@ -56,7 +63,15 @@ function windowCommand(input) {
       "$1 chrome",
     )
     .replace(/^कैलकुलेटर/, "calculator")
-    .replace(/^(?:vs code|visual studio code)/, "vscode");
+    .replace(/^(?:vs code|visual studio code)/, "vscode")
+    .replace(
+      /^(?:(?:file|windows) explorer|explorer|this pc|my computer|downloads|documents|pictures|videos)(?= |$)/,
+      "files",
+    )
+    .replace(
+      /^(close|minimi[sz]e|maximi[sz]e|restore|snap|move|put|place) (?:the )?(?:(?:file|windows) explorer|explorer|this pc|my computer|downloads|documents|pictures|videos)(?= |$)/,
+      "$1 files",
+    );
   const en =
     /^(close|minimi[sz]e|maximi[sz]e|restore) (?:the )?([a-z]+)(?: window)?$/.exec(
       s,

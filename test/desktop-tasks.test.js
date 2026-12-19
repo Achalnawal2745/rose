@@ -38,6 +38,42 @@ test("Hinglish window actions require an unambiguous complete command", () => {
   assert.throws(() => validate([{ action: "press", text: "alt+f4" }]));
 });
 
+test("File Explorer, folder windows, and common app aliases resolve cleanly for window operations", () => {
+  for (const [text, expected] of [
+    ["explorer", "files"],
+    ["File Explorer", "files"],
+    ["Windows Explorer", "files"],
+    ["Downloads", "files"],
+    ["Documents", "files"],
+    ["Pictures", "files"],
+    ["Desktop", "files"],
+    ["This PC", "files"],
+    ["Settings", "settings"],
+    ["WhatsApp", "whatsapp"],
+    ["Teams", "teams"],
+    ["Terminal", "terminal"],
+  ]) {
+    assert.deepEqual(
+      validate([{ action: "minimize_window", text, effect: "none" }])[0].text,
+      expected,
+    );
+  }
+  // Opening a named folder preserves its folder target rather than rewriting to "files".
+  assert.equal(validate([{ action: "open", text: "Downloads", effect: "none" }])[0].text, "downloads");
+  assert.deepEqual(local("close explorer", "auto", "win32"), {
+    action: "close_window",
+    text: "files",
+  });
+  assert.deepEqual(local("minimize downloads", "auto", "win32"), {
+    action: "minimize_window",
+    text: "files",
+  });
+  assert.deepEqual(local("snap file explorer left", "auto", "win32"), {
+    action: "snap_left",
+    text: "files",
+  });
+});
+
 test("snap respects offset work areas and multiple windows use the most recent one", () => {
   const box = { x: -1399, y: 21, width: 1399, height: 900 };
   assert.deepEqual(placement("snap_left", box), { ...box, width: 699 });

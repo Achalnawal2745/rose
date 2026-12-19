@@ -39,6 +39,11 @@ const aliases = {
   "vs code": "vscode",
   finder: "files",
   "file explorer": "files",
+  explorer: "files",
+  "windows explorer": "files",
+  "this pc": "files",
+  "my computer": "files",
+  folder: "files",
   "system settings": "settings",
   "system preferences": "settings",
   "photo booth": "camera",
@@ -52,6 +57,12 @@ function appName(text) {
     .replace(/\s+/g, " ")
     .replace(/\.app$/, "");
   return Object.hasOwn(aliases, name) ? aliases[name] : name;
+}
+function windowTarget(text) {
+  const name = appName(text);
+  if (folders.includes(name)) return "files";
+  if (name === "notes" || name === "textedit") return "notepad";
+  return name;
 }
 // Every desktop driver accepts these chords.
 const chordPattern =
@@ -486,12 +497,13 @@ function validate(steps) {
     const { action: a, x, y, w, h } = s;
     if (fileActions.includes(a)) validateFile(s);
     if (windows.operations.includes(a)) {
-      if (
-        typeof s.text !== "string" ||
-        !Object.hasOwn(windows.apps, appName(s.text))
-      )
+      const target =
+        typeof s.text === "string" ? windowTarget(s.text) : "";
+      if (!target || !Object.hasOwn(windows.apps, target)) {
+        logger.warn("validate", "Unsupported window target: " + String(s.text ?? ""));
         throw Error("Unsupported window target");
-      s.text = appName(s.text);
+      }
+      s.text = target;
     }
     if (
       ["open", "type", "press", "label", "card", "answer"].includes(a) &&
