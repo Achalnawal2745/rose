@@ -164,16 +164,48 @@ function shellDanger(text) {
   );
 }
 
+const cardPattern = /\b(?:\d[ -]?){13,19}\b/;
+function luhnValid(digits) {
+  let sum = 0;
+  let alt = false;
+  for (let i = digits.length - 1; i >= 0; i--) {
+    let n = Number(digits[i]);
+    if (alt) {
+      n *= 2;
+      if (n > 9) n -= 9;
+    }
+    sum += n;
+    alt = !alt;
+  }
+  return sum % 10 === 0;
+}
+
+// Detect 13–19 digit payment card numbers (validated by Luhn so ordinary IDs
+// or timestamps don't false-trigger).
+function cardNumber(text) {
+  if (typeof text !== "string" || !text) return false;
+  const match = cardPattern.exec(text);
+  if (!match) return false;
+  const digits = match[0].replace(/\D/g, "");
+  return digits.length >= 13 && digits.length <= 19 && luhnValid(digits);
+}
+
+const lookupField = /\b(?:search|address|url|find|filter|go to|location|query)\b/i;
+const messageField = /\b(?:message|chat|reply|compose|prompt|comment|post|tweet|ask|talk)\b/i;
+
 // Return and Space press whatever is focused, so they need to know where.
-function submits(step, app) {
+function submits(step, app, item) {
   if (!app) return "unknown";
   if (terminals.test(app.id)) return "run";
   if (messengers.test(app.id)) return "send";
+  const boxName = String(item?.name || step?.target || "");
+  if (boxName && !lookupField.test(boxName) && messageField.test(boxName))
+    return "send";
   return step.effect === "none" ? null : "unknown";
 }
-function key(step, app, platform) {
+function key(step, app, platform, item) {
   const chord = step.text.toLowerCase();
-  if (chord === "enter" || chord === "space") return submits(step, app);
+  if (chord === "enter" || chord === "space") return submits(step, app, item);
   if (chord === "shift+enter") return null;
   if (/\+enter$/.test(chord)) return "send";
   if (/(?:^|\+)(?:delete|backspace)$/.test(chord)) {
@@ -210,10 +242,10 @@ function cost(step, { item, app, platform = process.platform } = {}) {
     // Nothing on this computer or in the request says what this click does.
     else if (!item && step.effect !== "none") found.push("unknown");
   }
-  if (action === "press") found.push(key(step, app, platform));
+  if (action === "press") found.push(key(step, app, platform, item));
   if (action === "type") {
     if (shellDanger(step.text)) found.push("run");
-    if (/[\r\n]/.test(step.text)) found.push(submits(step, app));
+    if (/[\r\n]/.test(step.text)) found.push(submits(step, app, item));
   }
   return (
     order.find((kind) => found.includes(kind)) ||
@@ -229,4 +261,4 @@ function needsHand(step, kind, item) {
     (step.action.includes("click") && !item)
   );
 }
-module.exports = { cost, effects, named, needsHand, shellDanger };
+module.exports = { cost, effects, named, needsHand, shellDanger, cardNumber };

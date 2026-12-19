@@ -1,6 +1,6 @@
 const { quickCommand } = require("./languages");
 const { shortcut } = require("./shortcuts");
-const { windowsApps } = require("./windows-apps");
+const { windowsApps, hasStartApp } = require("./windows-apps");
 const windows = require("./window-control");
 const { parseTileCommand } = require("./tile");
 const { fileActions, validateFile } = require("./task-files");
@@ -241,7 +241,9 @@ function local(input, language, platform = process.platform, frontApp = null) {
       (kind !== "app" && folders.includes(name)) ||
       (kind !== "folder" &&
         (Object.hasOwn(programs, name) ||
-          (platform === "win32" && windowsApps.includes(name))))
+          (platform === "win32" &&
+            !folders.includes(name) &&
+            (windowsApps.includes(name) || hasStartApp(name)))))
     )
       return { action: "open", text: name };
   }
@@ -549,7 +551,7 @@ function validate(steps) {
     }
     if (a === "open") {
       const name = appName(s.text);
-      if (!appNames.includes(name)) {
+      if (!appNames.includes(name) && !(process.platform === "win32" && hasStartApp(name))) {
         logger.warn("validate", "Unsupported app: " + s.text);
         throw Error("Unsupported app");
       }

@@ -8,7 +8,7 @@ const {
   aim,
   nameScore,
 } = require("./map");
-const { cost, needsHand } = require("./cost");
+const { cost, needsHand, cardNumber } = require("./cost");
 
 const uncertain =
   "No visible change. Inspect the next image. Do not repeat this input or assume it worked.";
@@ -505,6 +505,14 @@ class Guard {
         throw halt(
           "Paused · That action had no visible effect.",
           "Nothing was sent: this exact input was already tried and nothing changed. Do not repeat it. Look at the new screenshot and try another way: the correct element, a slightly different point inside it, double_click, the keyboard, or scrolling.",
+        );
+    }
+    if (step.action === "type") {
+      if (item?.isPassword)
+        throw Error("That is a password field. Please type passwords yourself.");
+      if (cardNumber(step.text))
+        throw Error(
+          "That looks like a card number. Please enter payment details yourself.",
         );
     }
     const review = needsReview(step, item);

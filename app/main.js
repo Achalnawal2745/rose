@@ -47,7 +47,7 @@ const {
   validate,
   local,
 } = require("./commands");
-const { windowsApps, openWindowsApp } = require("./windows-apps");
+const { windowsApps, openWindowsApp, hasStartApp } = require("./windows-apps");
 const { runTileCommand } = require("./tile");
 const Live = require("./realtime");
 const { Gemini } = require("./gemini");
@@ -1640,7 +1640,10 @@ async function openProgram(name) {
     return;
   }
   if (linux) return driver.launch(name);
-  if (process.platform === "win32" && windowsApps.includes(name))
+  if (
+    process.platform === "win32" &&
+    (windowsApps.includes(name) || hasStartApp(name))
+  )
     return openWindowsApp(name);
   const target = programs[name][mac ? 0 : 1];
   if (mac) await promisify(execFile)("/usr/bin/open", ["-a", target]);
