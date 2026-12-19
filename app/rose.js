@@ -117,6 +117,7 @@ function start(adapter) {
   const whistleDir = path.join(app.getPath("userData"), "whistle");
   let listener,
     wakeState = "off",
+    quitting = false,
     // "live" or "local" while the person wants Hey Rose. An AI voice session
     // pauses the listener; it comes back when that session ends.
     wakeMode = null,
@@ -908,6 +909,15 @@ function start(adapter) {
     w.minimize();
     await new Promise((r) => setTimeout(r, 360));
     if (id === generation && !w.isDestroyed()) await adapter.dispatch(op, text);
+  });
+  app.on("before-quit", () => {
+    quitting = true;
+  });
+  w.on("close", (e) => {
+    if (!quitting) {
+      e.preventDefault();
+      w.hide();
+    }
   });
   w.once("closed", () => {
     disableWake();

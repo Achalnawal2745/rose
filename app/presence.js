@@ -42,11 +42,17 @@ function entries({
     );
   list.push({ line: true });
   if (settings)
-    list.push({
-      id: "settings",
-      label: tr("Settings…"),
-      hint: mac ? "⌘ ," : "",
-    });
+    list.push(
+      {
+        id: "settings",
+        label: tr("Settings…"),
+        hint: mac ? "⌘ ," : "",
+      },
+      {
+        id: "dashboard",
+        label: tr("Open Dashboard"),
+      },
+    );
   if (updates)
     list.push({
       id: "updates",

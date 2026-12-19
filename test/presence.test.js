@@ -21,12 +21,20 @@ const ids = (state) =>
     .map((item) => item.id);
 
 test("the menu offers what makes sense now, and always a way out", () => {
-  assert.deepEqual(ids(), ["show", "listen", "settings", "updates", "quit"]);
+  assert.deepEqual(ids(), [
+    "show",
+    "listen",
+    "settings",
+    "dashboard",
+    "updates",
+    "quit",
+  ]);
   // Stop comes first while something happens, and once.
   assert.deepEqual(ids({ busy: true }), [
     "stop",
     "show",
     "settings",
+    "dashboard",
     "updates",
     "quit",
   ]);
@@ -34,7 +42,7 @@ test("the menu offers what makes sense now, and always a way out", () => {
   // Without voice there's nothing to start. A fix leads.
   assert.deepEqual(
     ids({ listening: undefined, fix: { id: "mic", label: "Turn on" } }),
-    ["mic", "show", "settings", "updates", "quit"],
+    ["mic", "show", "settings", "dashboard", "updates", "quit"],
   );
   assert.deepEqual(
     ids({ listening: undefined, updates: false, settings: false }),

@@ -856,6 +856,12 @@ handle("openLink", (address) => {
   return shell.openExternal(url.href);
 });
 handle("openSetup", (step) => setup.open(step));
+handle("openDashboard", () => {
+  if (!hub) return false;
+  hub.show();
+  tuckBar();
+  return true;
+});
 // Setup reports where it is. Once somebody reaches the practice, Rose is
 // ready to use, so closing the window there doesn't start it over next time.
 const onboard = (next) => ({
@@ -1305,6 +1311,7 @@ function choose(id) {
   // Settings has boxes to type in, such as for a key. While Rose listens,
   // the bar would give the keyboard back to another app at the first sound.
   if (id === "settings" && voice) stop();
+  if (id === "dashboard") return hub ? hub.show() : open();
   show({ listen: false });
   if (id === "listen") ui("listen");
   if (id === "settings") ui("open", "main");
@@ -3846,7 +3853,7 @@ else
       if (startedAtLogin && waylandOnly) return;
       if (!waylandOnly) {
         hub = rose.start({
-          hidden: startedAtLogin,
+          hidden: startedAtLogin || !!config.onboarded,
           taskSetting: async (op, value, win) => {
             if (op === "spaceShortcuts" && typeof value === "boolean") {
               write({ ...config, spaceShortcuts: value });

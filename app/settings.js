@@ -201,6 +201,11 @@ const pages = {
       section("more", tr("More"), "", {
         value: tr("Version {version}", { version: prefs.version }),
       }),
+      prefs.platform !== "linux" &&
+        opens(tr("Open Dashboard"), tr("Hey Rose, offline speech, lock & logs"), () => {
+          closeSettings();
+          sky.invoke("openDashboard").catch(fail);
+        }),
     ];
   },
   ai() {

@@ -34,6 +34,7 @@ contextBridge.exposeInMainWorld("sky", {
         "checkUpdates",
         "openLink",
         "openSetup",
+        "openDashboard",
       ].includes(name)
     )
       return ipc.invoke(name, ...args);
