@@ -1108,6 +1108,7 @@ let barHoverOpen = false;
 let topEdgeTimer = null;
 let hoverAwaySince = 0;
 let blurDockTimer = null;
+let dockAnimTimer = null;
 let keepAwakeChild = null;
 let keepAwakeBlockerId = null;
 
@@ -1119,7 +1120,13 @@ function clearTopEdgeWatch() {
   topEdgeTimer = null;
   clearTimeout(blurDockTimer);
   blurDockTimer = null;
+  clearTimeout(dockAnimTimer);
+  dockAnimTimer = null;
   hoverAwaySince = 0;
+}
+function topRevealBounds(area) {
+  const placed = layout.place(area, null, compact);
+  return useTopEdge() ? { ...placed, y: area.y } : placed;
 }
 function ensureTopEdgeWatch() {
   if (topEdgeTimer || !useTopEdge()) return;
@@ -1155,30 +1162,34 @@ function ensureTopEdgeWatch() {
   }, 70);
   topEdgeTimer.unref?.();
 }
-function dockTopBar() {
+function dockTopBar(immediate = false) {
   if (!bar || bar.isDestroyed()) return;
   if (!useTopEdge() || setup?.active || busy || voice || reviewing()) return;
-  barDocked = true;
+  clearTopEdgeWatch();
   barHoverOpen = false;
-  hoverAwaySince = 0;
-  clearTimeout(blurDockTimer);
-  blurDockTimer = null;
-  ui("dock", true);
-  bar.setBounds(dockStrip(primary().workArea));
-  bar.showInactive();
-  ensureTopEdgeWatch();
+  const finishDock = () => {
+    if (!bar || bar.isDestroyed() || !useTopEdge()) return;
+    if (setup?.active || busy || voice || reviewing() || bar.isFocused()) return;
+    barDocked = true;
+    ui("dock", true);
+    bar.setBounds(dockStrip(primary().workArea));
+    bar.showInactive();
+    ensureTopEdgeWatch();
+  };
+  if (immediate || barDocked) return finishDock();
+  ui("dock", "tuck");
+  dockAnimTimer = setTimeout(finishDock, 200);
+  dockAnimTimer.unref?.();
 }
 function expandFromTopEdge({ focus = false } = {}) {
   if (!bar || bar.isDestroyed()) return;
+  const wasDocked = barDocked;
+  clearTopEdgeWatch();
   barDocked = false;
   barHoverOpen = !focus;
-  hoverAwaySince = 0;
-  clearTimeout(blurDockTimer);
-  blurDockTimer = null;
-  ui("dock", false);
-  bar.setBounds(layout.place(primary().workArea, null, compact));
+  bar.setBounds(topRevealBounds(primary().workArea));
+  ui("dock", wasDocked ? "open" : false);
   if (focus) {
-    clearTopEdgeWatch();
     bar.show();
     bar.focus();
     ui("focus");
@@ -1306,7 +1317,8 @@ async function show({ listen = true } = {}) {
   barDocked = false;
   barHoverOpen = false;
   clearTopEdgeWatch();
-  ui("dock", false);
+  if (wasDocked) bar.setBounds(topRevealBounds(primary().workArea));
+  ui("dock", wasDocked ? "open" : false);
   const opened =
     listen &&
     (wasDocked || !bar.isVisible()) &&
@@ -1322,7 +1334,6 @@ async function show({ listen = true } = {}) {
       previous = target;
     } else previous = driver.active?.();
   }
-  if (wasDocked) bar.setBounds(layout.place(primary().workArea, null, compact));
   bar.show();
   bar.focus();
   guard.access.warm?.();
@@ -3964,7 +3975,7 @@ else
         });
         scheduleUpdates();
         if (useTopEdge() && !startedAtLogin && config.onboarded)
-          dockTopBar();
+          dockTopBar(true);
         return;
       }
       if (!waylandOnly && !config.onboarded)

@@ -1,6 +1,6 @@
 // The bar at rest. It only grows when there is something to show.
 const compact = { width: 240, height: 42 };
-const dockedLip = { width: 176, height: 10 };
+const dockedLip = { width: 176, height: 8 };
 
 function dockStrip(area, size = dockedLip) {
   const width = Math.min(area.width, Math.max(80, size.width));

@@ -36,7 +36,7 @@ let size = { width: 240, height: 42 },
   shrink;
 const measure = document.createElement("canvas").getContext("2d");
 function wantedWidth() {
-  if (panel.classList.contains("docked")) return 176;
+  if (panel.classList.contains("docked") || panel.classList.contains("tucking")) return 176;
   if (!$("sheet").hidden || !$("settings").hidden) return 352;
   if (mode === "idle" && (!hint || input.value))
     return over || input.value ? 320 : 240;
@@ -58,10 +58,10 @@ function resize(width, height) {
   sky.send("resize", width, height);
 }
 function fit() {
-  if (panel.classList.contains("docked")) {
+  if (panel.classList.contains("docked") || panel.classList.contains("tucking")) {
     panel.style.width = "176px";
     clearTimeout(shrink);
-    resize(176, 10);
+    if (panel.classList.contains("docked")) resize(176, 8);
     return;
   }
   const width = wantedWidth();
@@ -278,6 +278,20 @@ function finish({ kind, text, notice: problem }) {
   if (kind === "reply") {
     show(voice ? "listening" : "idle");
     showReply(text);
+    if (!voice && !busy) {
+      doneTimer = setTimeout(() => {
+        if (
+          !voice &&
+          !busy &&
+          !over &&
+          !document.activeElement?.closest?.("#bar") &&
+          $("sheet").dataset.kind === "reply"
+        ) {
+          closeSheet();
+          refresh();
+        }
+      }, 5000);
+    }
     return announce(text);
   }
   show("done", text);
@@ -602,20 +616,33 @@ function record(seconds) {
 sky.on("ui", async (name, data) => {
   switch (name) {
     case "prepare":
-      panel.classList.remove("docked");
+      panel.classList.remove("docked", "tucking", "opening");
       closeSettings();
       closeSheet();
       input.focus();
       break;
     case "dock":
-      if (data) {
+      if (data === "tuck") {
+        closeSettings();
+        closeSheet();
+        panel.classList.remove("opening", "docked");
+        panel.classList.add("tucking");
+      } else if (data === "open") {
+        panel.classList.remove("docked", "tucking");
+        panel.classList.add("opening");
+        fit();
+        requestAnimationFrame(() =>
+          requestAnimationFrame(() => panel.classList.remove("opening")),
+        );
+      } else if (data) {
+        panel.classList.remove("opening", "tucking");
         panel.classList.add("docked");
         closeSettings();
         closeSheet();
         clearTimeout(shrink);
-        resize(176, 10);
+        resize(176, 8);
       } else {
-        panel.classList.remove("docked");
+        panel.classList.remove("docked", "tucking", "opening");
         fit();
       }
       break;

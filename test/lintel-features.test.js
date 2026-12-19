@@ -31,7 +31,7 @@ test("cleanUrl strips global and site trackers while keeping functional params",
 test("dockStrip and nearTopCenter compute top-edge auto-hide strip accurately", () => {
   const area = { x: 0, y: 0, width: 1920, height: 1040 };
   const strip = dockStrip(area);
-  assert.deepEqual(strip, { x: 872, y: 0, width: 176, height: 10 });
+  assert.deepEqual(strip, { x: 872, y: 0, width: 176, height: 8 });
   assert.equal(nearTopCenter({ x: 960, y: 3 }, strip), true);
   assert.equal(nearTopCenter({ x: 960, y: 40 }, strip), false);
   assert.equal(nearTopCenter({ x: 100, y: 3 }, strip), false);

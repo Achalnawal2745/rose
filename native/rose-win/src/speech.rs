@@ -21,7 +21,6 @@ use serde::Serialize;
 use windows::Media::SpeechRecognition::{
     SpeechRecognitionConfidence, SpeechRecognitionResultStatus, SpeechRecognizer,
 };
-use windows::Win32::Graphics::Gdi::{GetMonitorInfoW, MonitorFromWindow, MONITORINFO, MONITOR_DEFAULTTONULL};
 use windows::Win32::Media::Audio::Endpoints::IAudioEndpointVolume;
 use windows::Win32::Media::Audio::{
     eCapture, eConsole, IAudioCaptureClient, IAudioClient, IMMDeviceEnumerator, MMDeviceEnumerator,
@@ -30,11 +29,8 @@ use windows::Win32::Media::Audio::{
 };
 use windows::Win32::System::Com::{CoCreateInstance, CoInitializeEx, CLSCTX_ALL, COINIT_MULTITHREADED};
 use windows::Win32::UI::Shell::{
-    SHQueryUserNotificationState, QUNS_BUSY, QUNS_NOT_PRESENT, QUNS_PRESENTATION_MODE,
+    SHQueryUserNotificationState, QUNS_NOT_PRESENT, QUNS_PRESENTATION_MODE,
     QUNS_RUNNING_D3D_FULL_SCREEN,
-};
-use windows::Win32::UI::WindowsAndMessaging::{
-    GetClassNameW, GetForegroundWindow, GetWindowRect, IsIconic, IsWindowVisible,
 };
 
 const SAMPLE_RATE: usize = 16_000;
@@ -205,60 +201,18 @@ fn is_mic_muted() -> bool {
     }
 }
 
-fn is_fullscreen_foreground() -> bool {
-    unsafe {
-        let fg = GetForegroundWindow();
-        if fg.0.is_null() || !IsWindowVisible(fg).as_bool() || IsIconic(fg).as_bool() {
-            return false;
-        }
-        let mut cls = [0u16; 64];
-        let n = GetClassNameW(fg, &mut cls);
-        if n > 0 {
-            let name = String::from_utf16_lossy(&cls[..n as usize]);
-            if matches!(
-                name.as_str(),
-                "Progman" | "WorkerW" | "Shell_TrayWnd" | "Shell_SecondaryTrayWnd"
-            ) {
-                return false;
-            }
-        }
-        let mut wr = Default::default();
-        if GetWindowRect(fg, &mut wr).is_err() {
-            return false;
-        }
-        let mon = MonitorFromWindow(fg, MONITOR_DEFAULTTONULL);
-        if mon.0.is_null() {
-            return false;
-        }
-        let mut mi = MONITORINFO {
-            cbSize: std::mem::size_of::<MONITORINFO>() as u32,
-            ..Default::default()
-        };
-        if !GetMonitorInfoW(mon, &mut mi).as_bool() {
-            return false;
-        }
-        let mr = mi.rcMonitor;
-        wr.left <= mr.left && wr.top <= mr.top && wr.right >= mr.right && wr.bottom >= mr.bottom
-    }
-}
-
 /// Returns a pause reason when wake listening should step back automatically.
+/// Uses `SHQueryUserNotificationState` so normal maximized windows never pause wake.
 pub fn guard_reason() -> Option<&'static str> {
     unsafe {
         if let Ok(state) = SHQueryUserNotificationState() {
             if state == QUNS_NOT_PRESENT {
                 return Some("locked");
             }
-            if state == QUNS_BUSY
-                || state == QUNS_RUNNING_D3D_FULL_SCREEN
-                || state == QUNS_PRESENTATION_MODE
-            {
+            if state == QUNS_RUNNING_D3D_FULL_SCREEN || state == QUNS_PRESENTATION_MODE {
                 return Some("fullscreen");
             }
         }
-    }
-    if is_fullscreen_foreground() {
-        return Some("fullscreen");
     }
     if is_mic_muted() {
         return Some("muted");
@@ -697,16 +651,22 @@ pub fn run_winrt(dictate_once: bool) {
             continue;
         }
         let conf = res.Confidence().unwrap_or(SpeechRecognitionConfidence::Low);
-        if conf == SpeechRecognitionConfidence::High || dictate_once {
+        if matches!(
+            conf,
+            SpeechRecognitionConfidence::High | SpeechRecognitionConfidence::Medium
+        ) || dictate_once
+        {
             emit(WakeEvent::Heard {
                 text: trimmed,
-                confidence: "High",
+                confidence: if conf == SpeechRecognitionConfidence::High {
+                    "High"
+                } else {
+                    "Medium"
+                },
             });
             if dictate_once {
                 break;
             }
-        } else if conf == SpeechRecognitionConfidence::Medium {
-            emit(WakeEvent::Unsure { text: trimmed });
         }
     }
 }

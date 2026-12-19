@@ -459,12 +459,12 @@ function start(adapter) {
   pulse.loadFile(path.join(__dirname, "pulse.html"));
   w.on("restore", () => pulse.isDestroyed() || pulse.hide());
   const notify = (kind, text = "") => {
-    if (kind === "voice" || kind === "stop") disableWake();
+    if (kind === "voice") disableWake();
     if (kind === "voice") chime("on");
     if (kind === "mute" || kind === "unmute") chime(kind);
-    if (kind === "ended") {
-      chime("off");
-      // Hands-free: listen for Hey Rose again once the AI voice session ends.
+    if (kind === "ended" || (kind === "stop" && wakeMode && !listener && !adapter.state().voice)) {
+      if (kind === "ended") chime("off");
+      // Hands-free: resume Hey Rose listening once an AI voice turn ends or resets.
       if (wakeMode && !listener && !w.isDestroyed())
         setTimeout(() => {
           if (
@@ -826,8 +826,10 @@ function start(adapter) {
       return;
     }
     if (listener && op !== "bar") {
-      disableWake();
-      notify("sync", "Wake listening paused");
+      if (!["stop", "send"].includes(op)) {
+        disableWake();
+        notify("sync", "Wake listening paused");
+      }
     }
     if (op === "voice-settings") {
       await adapter.panel("voice");

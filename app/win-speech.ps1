@@ -60,9 +60,9 @@ function Start-WinRtSpeech {
         continue
       }
       $conf = $res.Confidence.ToString()
-      if ($conf -eq 'High' -or $res.RawConfidence -ge 0.85) {
+      if ($conf -in @('High', 'Medium') -or $res.RawConfidence -ge 0.72) {
         [Console]::WriteLine('HEARD ' + $res.Text)
-      } elseif ($conf -eq 'Medium' -or $res.RawConfidence -ge 0.76) {
+      } elseif ($res.RawConfidence -ge 0.55) {
         [Console]::WriteLine('UNSURE ' + $res.Text)
       }
     }
