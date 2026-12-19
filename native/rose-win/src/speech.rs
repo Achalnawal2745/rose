@@ -18,8 +18,6 @@ use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
 use serde::Serialize;
-use windows::core::HSTRING;
-use windows::Globalization::Language;
 use windows::Media::SpeechRecognition::{
     SpeechRecognitionConfidence, SpeechRecognitionResultStatus, SpeechRecognizer,
 };

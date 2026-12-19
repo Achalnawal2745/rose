@@ -2,11 +2,10 @@
 
 use serde::Serialize;
 use windows::core::{GUID, Interface, PWSTR};
-use windows::Win32::Foundation::POINT;
+use windows::Win32::Foundation::{POINT, PROPERTYKEY};
 use windows::Win32::System::Com::{
     CoInitializeEx, CoTaskMemFree, CoUninitialize, COINIT_APARTMENTTHREADED,
 };
-use windows::Win32::UI::Shell::PropertiesSystem::PROPERTYKEY;
 use windows::Win32::UI::Shell::{
     BHID_EnumItems, FOLDERID_AppsFolder, IEnumShellItems, IShellItem, IShellItem2,
     KF_FLAG_DEFAULT, SHGetKnownFolderItem, SIGDN, SIGDN_NORMALDISPLAY,
