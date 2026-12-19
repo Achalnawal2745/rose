@@ -15,6 +15,10 @@
 
 ### Speak or type in Hindi, English or Hinglish. Rose looks at your screen, moves its own pointer and gets it done.
 
+[![Download for Windows](https://img.shields.io/badge/Download%20Installer-Rose--Windows--Setup.exe-e11d48?style=for-the-badge&logo=windows&logoColor=white)](https://github.com/Achalnawal2745/rose/releases/latest/download/Rose-Windows-Setup.exe)
+
+<br />
+
 [**⬇️ Download**](#download) &nbsp;·&nbsp;
 [**🎬 See it work**](#demo) &nbsp;·&nbsp;
 [**🗣️ Commands**](#commands) &nbsp;·&nbsp;
@@ -119,10 +123,11 @@ Asks before sending, paying or deleting. Never types card numbers or passwords. 
 > [!NOTE]
 > Rose runs on **Windows 10 and 11 (x64)**. macOS is in progress and not released yet.
 
-| Option                         | Get it                                                                                                                                                             |
+| Option                         | Direct download                                                                                                                                                    |
 | ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| 🧩 **Installer** (recommended) | [Releases](https://github.com/Achalnawal2745/rose/releases) → `Rose-Windows-Setup.exe`                                                                             |
-| 📦 **Portable zip**            | [Releases](https://github.com/Achalnawal2745/rose/releases) → `Rose-Windows-Portable.zip`                                                                          |
+| 🧩 **Installer** (recommended) | [**Download `Rose-Windows-Setup.exe`**](https://github.com/Achalnawal2745/rose/releases/latest/download/Rose-Windows-Setup.exe) — 1-click setup (no admin needed)  |
+| 📦 **Portable zip**            | [**Download `Rose-Windows-Portable.zip`**](https://github.com/Achalnawal2745/rose/releases/latest/download/Rose-Windows-Portable.zip) — unzip and run              |
+| 🧾 **Checksums & older tags**  | [**`SHA256SUMS.txt`**](https://github.com/Achalnawal2745/rose/releases/latest/download/SHA256SUMS.txt) · [All releases](https://github.com/Achalnawal2745/rose/releases) |
 | 🧪 **Latest test build**       | [Actions → Build Windows Test Build](https://github.com/Achalnawal2745/rose/actions/workflows/build.yml) → newest green run → **Artifacts** (every push to `main`) |
 
 <details>
