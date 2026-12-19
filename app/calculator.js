@@ -16,12 +16,65 @@ const tens = {
   eighty: 80,
   ninety: 90,
 };
+// Spoken Hindi/Hinglish numbers. Ambiguous short words ("do", "so") only convert
+// when paired with a multiplier so English phrases like "do 9*5" stay safe.
+const hindiNumbers = {
+  ek: 1,
+  teen: 3,
+  tin: 3,
+  char: 4,
+  chaar: 4,
+  paanch: 5,
+  panch: 5,
+  chhe: 6,
+  chhah: 6,
+  saat: 7,
+  aath: 8,
+  nau: 9,
+  das: 10,
+  gyarah: 11,
+  barah: 12,
+  terah: 13,
+  chaudah: 14,
+  pandrah: 15,
+  solah: 16,
+  satrah: 17,
+  atharah: 18,
+  unnis: 19,
+  bees: 20,
+  bis: 20,
+  pachees: 25,
+  pachchis: 25,
+  tees: 30,
+  chalees: 40,
+  chalis: 40,
+  pachaas: 50,
+  pachas: 50,
+  saath: 60,
+  sattar: 70,
+  assi: 80,
+  nabbe: 90,
+};
+const hindiUnit = { ek: 1, do: 2, teen: 3, tin: 3, char: 4, chaar: 4, paanch: 5, panch: 5, chhe: 6, saat: 7, aath: 8, nau: 9 };
+const scales = { hundred: 100, sau: 100, so: 100, thousand: 1000, hazaar: 1000, hazar: 1000, hajar: 1000, lakh: 100000, lac: 100000 };
 const MAX_KEYS = 40;
 
-// "twenty one" → "21", "eight" → "8", "८" → "8".
+// "twenty one" → "21", "dedh sau" → "150", "eight" → "8", "८" → "8".
 function digits(text) {
-  return text
+  let out = text
     .replace(/[०-९]/g, (d) => String(d.charCodeAt(0) - 0x966))
+    .replace(
+      /\b(dedh|dhai|adhai|sava)\s+(sau|so|hazaar|hazar|hajar|lakh|lac)\b/g,
+      (_, f, s) => String(Math.round({ dedh: 1.5, dhai: 2.5, adhai: 2.5, sava: 1.25 }[f] * scales[s])),
+    )
+    .replace(
+      new RegExp(`\\b(sava|saadhe|sadhe)\\s+(${Object.keys(hindiUnit).join("|")})\\s+(sau|so|hazaar|hazar|hajar|lakh|lac)\\b`, "g"),
+      (_, f, u, s) => String(Math.round((hindiUnit[u] + (f === "sava" ? 0.25 : 0.5)) * scales[s])),
+    )
+    .replace(
+      new RegExp(`\\b(${Object.keys(hindiUnit).join("|")})\\s+(sau|so|hazaar|hazar|hajar|lakh|lac)\\b`, "g"),
+      (_, u, s) => String(hindiUnit[u] * scales[s]),
+    )
     .replace(
       new RegExp(
         "\\b(" +
@@ -35,7 +88,15 @@ function digits(text) {
     )
     .replace(new RegExp("\\b(" + small.join("|") + ")\\b", "g"), (w) =>
       String(small.indexOf(w)),
+    )
+    .replace(new RegExp("\\b(" + Object.keys(hindiNumbers).join("|") + ")\\b", "g"), (w) =>
+      String(hindiNumbers[w]),
     );
+  // Collapse spoken English compound numbers like "3 hundred 45" or "2 thousand 500".
+  out = out.replace(/\b(\d+)\s+(hundred|thousand)\b(?:\s+(\d+))?/g, (_, n, scale, tail) =>
+    String(Number(n) * scales[scale] + (tail ? Number(tail) : 0)),
+  );
+  return out;
 }
 
 const N = "(-?\\d[\\d,]*(?:\\.\\d+)?|-?\\.\\d+)";
@@ -64,6 +125,7 @@ const words = [
 const calculatorName = /\b(?:calculator|calc)(?: app)?\b/;
 const lead = [
   /^(?:open|launch|start)(?: the)? (?:calculator|calc)(?: app)?(?:,| and then| and| then| aur)? */,
+  /^(?:use)(?: the)? (?:calculator|calc)(?: app)? (?:to )?(?:do|calculate|compute|solve|find)? */,
   /^(?:calculator|calc)(?: app)? (?:kholo|khol do|kholke|khol ke|open karo|open kar do|open karke)(?:,| aur| and| or)? */,
   /^(?:in|on|using|with)(?: the)? (?:calculator|calc)(?: app)?,? */,
   /^(?:calculator|calc)(?: app)? (?:mein|me|main|pe|par|par se|se),? */,
@@ -78,18 +140,8 @@ const tail = [
   / (?:for me|please)$/,
 ];
 
-// Returns { expression, calculator } or undefined. `calculator` is true when
-// the request names the Calculator, which then opens if it isn't in front.
-function parse(input) {
-  let text = digits(
-    String(input)
-      .toLowerCase()
-      .replace(/[?!]+$/, "")
-      .replace(/\s+/g, " ")
-      .trim(),
-  );
-  if (text.length > 200) return;
-  const calculator = calculatorName.test(text);
+function stripFraming(input) {
+  let text = input;
   let asked = false;
   for (let changed = true; changed;) {
     changed = false;
@@ -102,6 +154,25 @@ function parse(input) {
       }
     }
   }
+  return { text, asked };
+}
+
+// Returns { expression, calculator } or undefined. `calculator` is true when
+// the request names the Calculator, which then opens if it isn't in front.
+function parse(input) {
+  const raw = String(input)
+    .toLowerCase()
+    .replace(/[?!]+$/, "")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (raw.length > 200) return;
+  const calculator = calculatorName.test(raw);
+  // Strip calculator/question framing before converting spoken words so phrases
+  // like "use the calculator to do 34 into 45" never trip on "do".
+  const first = stripFraming(raw);
+  const second = stripFraming(digits(first.text));
+  let text = second.text;
+  let asked = first.asked || second.asked;
   text = text.replace(/\.$/, "");
   for (const [pattern, replacement] of forms) {
     if (pattern.test(text)) {

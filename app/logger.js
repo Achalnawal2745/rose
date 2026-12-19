@@ -5,6 +5,7 @@ const { redact } = require("./redact");
 const MAX_BYTES = 2 * 1024 * 1024;
 let logDir = "";
 let logFile = "";
+let turnsFile = "";
 
 const scrub = (value) =>
   redact(String(value ?? "").replace(/[\r\n\t]+/g, " ")).slice(0, 260);
@@ -27,22 +28,25 @@ function init(dir) {
     fs.mkdirSync(dir, { recursive: true });
     logDir = dir;
     logFile = path.join(dir, "rose.log");
-    rotateIfLarge();
+    turnsFile = path.join(dir, "turns.jsonl");
+    rotateIfLarge(logFile, "rose.prev.log");
+    rotateIfLarge(turnsFile, "turns.prev.jsonl");
     write("INFO", "logger", "initialized dir=" + logDir);
   } catch {
     logDir = "";
     logFile = "";
+    turnsFile = "";
   }
   return logDir;
 }
 
-function rotateIfLarge() {
-  if (!logFile) return;
+function rotateIfLarge(file, prevName) {
+  if (!file) return;
   try {
-    const stat = fs.statSync(logFile);
+    const stat = fs.statSync(file);
     if (stat.size >= MAX_BYTES) {
-      const prev = path.join(logDir, "rose.prev.log");
-      fs.renameSync(logFile, prev);
+      const prev = path.join(logDir, prevName);
+      fs.renameSync(file, prev);
     }
   } catch {
     // No log file yet or locked; skip rotation.
@@ -59,12 +63,43 @@ function write(level, area, message) {
   }
 }
 
+// One JSON line per finished turn (plus a short line in rose.log) so failed
+// or slow voice/typed requests are traceable end-to-end.
+function turn({ route = "", heard = "", actions = [], ok = true, reply = "", error = "", ms = 0 } = {}) {
+  const entry = {
+    at: new Date().toISOString(),
+    route: String(route || ""),
+    heard: scrub(heard),
+    actions: Array.isArray(actions) ? actions.slice(0, 20).map((a) => scrub(a)) : [],
+    ok: Boolean(ok),
+    reply: scrub(reply),
+    error: scrub(error),
+    ms: Math.max(0, Math.round(Number(ms) || 0)),
+  };
+  if (turnsFile) {
+    try {
+      fs.appendFileSync(turnsFile, JSON.stringify(entry) + "\n", "utf8");
+    } catch {
+      // Never break app flow on log I/O.
+    }
+  }
+  write(
+    entry.ok ? "INFO" : "WARN",
+    "turn",
+    `${entry.ok ? "ok" : "fail"} route=${entry.route || "-"} ms=${entry.ms} heard="${entry.heard}"` +
+      (entry.error ? ` error="${entry.error}"` : ""),
+  );
+  return entry;
+}
+
 module.exports = {
   init,
   dir: () => logDir,
   file: () => logFile,
+  turnsFile: () => turnsFile,
   info: (area, message) => write("INFO", area, message),
   warn: (area, message) => write("WARN", area, message),
   error: (area, message) => write("ERROR", area, message),
   stepSummary,
+  turn,
 };

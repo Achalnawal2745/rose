@@ -18,6 +18,10 @@ const operations = [
   "restore_window",
   "snap_left",
   "snap_right",
+  "snap_top_left",
+  "snap_top_right",
+  "snap_bottom_left",
+  "snap_bottom_right",
 ];
 // Windows 11 UWP apps run inside ApplicationFrameHost.exe; identify them by title.
 const titled = {
@@ -58,7 +62,7 @@ function windowCommand(input) {
       s,
     );
   const side =
-    /^(?:snap |move |put )?([a-z]+) (?:ko |ki window ko )?(?:(?:minimi[sz]e |छोटा )(?:karke |kar ke |करके ))?(?:to |on )?(?:the )?(left|right)(?: side| half)?(?: mein| me| par| pe)?(?: laga do| laga de| kar do| rakho)?(?: screen ke)?$/.exec(
+    /^(?:snap |move |put |place )?([a-z]+) (?:ko |ki window ko )?(?:(?:minimi[sz]e |छोटा )(?:karke |kar ke |करके ))?(?:to |on |in |into |at )?(?:the )?((?:top|upper|bottom|lower)[\s-]+(?:left|right)|(?:left|right)[\s-]+(?:top|upper|bottom|lower)|left|right)(?: corner| quarter| side| half)?(?: mein| me| par| pe)?(?: laga do| laga de| kar do| rakho| rakh do)?(?: screen ke)?$/.exec(
       s,
     );
   const hi =
@@ -67,17 +71,40 @@ function windowCommand(input) {
     );
   const app = en?.[2] || side?.[1] || hi?.[1];
   if (!Object.hasOwn(apps, app)) return;
-  const action = side
-    ? "snap_" + side[2]
-    : (en?.[1] || hi[2]).replace(/^(band|बंद)$/, "close").replace("ise", "ize") +
+  let action;
+  if (side) {
+    const rawPlace = side[2].replace(/[\s-]+/g, " ");
+    const vMatch = /\b(top|upper|bottom|lower)\b/.exec(rawPlace);
+    const hMatch = /\b(left|right)\b/.exec(rawPlace);
+    action = vMatch
+      ? `snap_${/top|upper/.test(vMatch[1]) ? "top" : "bottom"}_${hMatch[1]}`
+      : `snap_${hMatch[1]}`;
+  } else {
+    action =
+      (en?.[1] || hi[2]).replace(/^(band|बंद)$/, "close").replace("ise", "ize") +
       "_window";
+  }
   return { action, text: app };
 }
 function placement(op, box) {
   const half = Math.floor(box.width / 2);
+  const halfH = Math.floor(box.height / 2);
   if (op === "snap_left") return { ...box, width: half };
   if (op === "snap_right")
     return { ...box, x: box.x + half, width: box.width - half };
+  if (op === "snap_top_left")
+    return { x: box.x, y: box.y, width: half, height: halfH };
+  if (op === "snap_top_right")
+    return { x: box.x + half, y: box.y, width: box.width - half, height: halfH };
+  if (op === "snap_bottom_left")
+    return { x: box.x, y: box.y + halfH, width: half, height: box.height - halfH };
+  if (op === "snap_bottom_right")
+    return {
+      x: box.x + half,
+      y: box.y + halfH,
+      width: box.width - half,
+      height: box.height - halfH,
+    };
   return { ...box };
 }
 // The list is in z-order, top first. With several windows of the app, use the
@@ -88,7 +115,9 @@ function choose(list, active) {
   return list[0];
 }
 function windowsBackend() {
-  const user = require("koffi").load("user32.dll");
+  const koffi = require("koffi");
+  const user = koffi.load("user32.dll");
+  const dwm = koffi.load("dwmapi.dll");
   const active = user.func("void *GetForegroundWindow()");
   const top = user.func("void *GetTopWindow(void *)");
   const next = user.func("void *GetWindow(void *, uint32_t)");
@@ -102,9 +131,36 @@ function windowsBackend() {
   const iconic = user.func("int IsIconic(void *)");
   const zoomed = user.func("int IsZoomed(void *)");
   const rect = user.func("int GetWindowRect(void *, void *)");
+  const dwmRect = dwm.func(
+    "int DwmGetWindowAttribute(void *, uint32_t, void *, uint32_t)",
+  );
   const place = user.func(
     "int SetWindowPos(void *, void *, int, int, int, int, uint32_t)",
   );
+  const readRect = (fn, hwnd, arg) => {
+    const buf = Buffer.alloc(16);
+    const ok = arg === undefined ? fn(hwnd, buf) : fn(hwnd, arg, buf, 16) === 0;
+    if (!ok) return null;
+    const x = buf.readInt32LE(0);
+    const y = buf.readInt32LE(4);
+    const right = buf.readInt32LE(8);
+    const bottom = buf.readInt32LE(12);
+    return { x, y, right, bottom, width: right - x, height: bottom - y };
+  };
+  // Windows 11 draws an invisible resize border around windows; compensate for
+  // it so tiled and snapped edges sit flush without a ~14px seam.
+  const invisibleBorder = (hwnd) => {
+    const win = readRect(rect, hwnd);
+    const vis = readRect(dwmRect, hwnd, 9);
+    if (!win || !vis) return { l: 0, t: 0, r: 0, b: 0 };
+    const clamp = (n) => (n >= 0 && n <= 24 ? n : 0);
+    return {
+      l: clamp(vis.x - win.x),
+      t: clamp(vis.y - win.y),
+      r: clamp(win.right - vis.right),
+      b: clamp(win.bottom - vis.bottom),
+    };
+  };
   const identify = require("./controls/front").windows();
   function matches(hwnd, app) {
     if (!hwnd || !visible(hwnd) || next(hwnd, 4)) return false;
@@ -131,7 +187,55 @@ function windowsBackend() {
     }
     return choose(found, active());
   }
-  return (app, op, area) => {
+  const ops = {
+    key(hwnd) {
+      try {
+        return String(koffi.address(hwnd));
+      } catch {
+        return String(hwnd);
+      }
+    },
+    listByExe(exeName) {
+      const want = String(exeName || "").toLowerCase();
+      const out = [];
+      const seen = new Set();
+      for (
+        let h = top(null);
+        h && !seen.has(h) && seen.size < 4096;
+        h = next(h, 2)
+      ) {
+        seen.add(h);
+        if (!h || !visible(h) || next(h, 4)) continue;
+        const buf = Buffer.alloc(512);
+        const cls = buf.toString("utf16le", 0, 2 * name(h, buf, 256));
+        if (cls !== "Chrome_WidgetWin_1") continue;
+        const exe = identify(h)?.id?.toLowerCase();
+        if (want && exe !== want) continue;
+        const tbuf = Buffer.alloc(1024);
+        const title = tbuf.toString("utf16le", 0, 2 * text(h, tbuf, 512));
+        out.push({ hwnd: h, key: ops.key(h), title });
+      }
+      return out;
+    },
+    async placeWindow(hwnd, box) {
+      if (!hwnd) return false;
+      if (iconic(hwnd) || zoomed(hwnd)) {
+        show(hwnd, 9);
+        await wait(140);
+      }
+      const b = invisibleBorder(hwnd);
+      return !!place(
+        hwnd,
+        null,
+        box.x - b.l,
+        box.y - b.t,
+        box.width + b.l + b.r,
+        box.height + b.t + b.b,
+        0x0044, // SWP_NOZORDER | SWP_SHOWWINDOW
+      );
+    },
+  };
+  const run = (app, op, area) => {
     const h = select(app);
     return async (check) => {
       await check();
@@ -170,39 +274,55 @@ function windowsBackend() {
         await wait(260);
       }
       const box = placement(op, area);
-      const buf = Buffer.alloc(16);
-      if (!rect(h, buf)) throw Error("Cannot read window bounds.");
-      const x = buf.readInt32LE(0),
-        y = buf.readInt32LE(4);
-      const start = {
-        x,
-        y,
-        width: buf.readInt32LE(8) - x,
-        height: buf.readInt32LE(12) - y,
+      const b = invisibleBorder(h);
+      const target = {
+        x: box.x - b.l,
+        y: box.y - b.t,
+        width: box.width + b.l + b.r,
+        height: box.height + b.t + b.b,
       };
+      const start = readRect(rect, h);
+      if (!start) throw Error("Cannot read window bounds.");
       const then = performance.now();
       for (;;) {
         await check();
         if (!matches(h, app)) throw Error("Window changed while moving.");
         const t = Math.min(1, (performance.now() - then) / 240);
         const v = t * t * (3 - 2 * t);
-        const n = (k) => Math.round(start[k] + (box[k] - start[k]) * v);
+        const n = (k) => Math.round(start[k] + (target[k] - start[k]) * v);
         if (!place(h, null, n("x"), n("y"), n("width"), n("height"), 0x0014))
           throw Error("Windows blocked resizing.");
         if (t === 1) break;
         await wait(16);
       }
+      const after = readRect(dwmRect, h, 9) || readRect(rect, h);
       if (
-        !rect(h, buf) ||
-        Math.abs(buf.readInt32LE(0) - box.x) > 16 ||
-        Math.abs(buf.readInt32LE(8) - box.x - box.width) > 16
+        !after ||
+        Math.abs(after.x - box.x) > 16 ||
+        Math.abs(after.right - (box.x + box.width)) > 16
       )
         throw Error("The app limits how far it can resize.");
-      return op === "snap_left" ? "Window on the left" : "Window on the right";
+      return (
+        {
+          snap_left: "Window on the left",
+          snap_right: "Window on the right",
+          snap_top_left: "Window in the top left",
+          snap_top_right: "Window in the top right",
+          snap_bottom_left: "Window in the bottom left",
+          snap_bottom_right: "Window in the bottom right",
+        }[op] || "Window moved"
+      );
     };
   };
+  run.ops = ops;
+  return run;
 }
 let windows;
+function win32WindowOps() {
+  if (process.platform !== "win32") return null;
+  windows ??= windowsBackend();
+  return windows.ops;
+}
 function planWindow(app, op, area, platform = process.platform) {
   if (!Object.hasOwn(apps, app) || !operations.includes(op))
     throw Error("Unsupported window command");
@@ -250,5 +370,6 @@ module.exports = {
   choose,
   matchesWindow,
   planWindow,
+  win32WindowOps,
   windowCommand,
 };

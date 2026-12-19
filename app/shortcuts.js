@@ -68,7 +68,13 @@ const navigation = {
   "go forward": ["primary+]", "alt+right"],
   "switch apps": ["primary+tab", "alt+tab"],
   "scroll to the top": ["primary+up", "ctrl+home"],
+  "to the top": ["primary+up", "ctrl+home"],
+  "go to top": ["primary+up", "ctrl+home"],
+  top: ["primary+up", "ctrl+home"],
   "scroll to the bottom": ["primary+down", "ctrl+end"],
+  "to the bottom": ["primary+down", "ctrl+end"],
+  "go to bottom": ["primary+down", "ctrl+end"],
+  bottom: ["primary+down", "ctrl+end"],
   "start of line": ["primary+left", "home"],
   "end of line": ["primary+right", "end"],
   "select to the start of the line": ["primary+shift+left", "shift+home"],
@@ -98,6 +104,17 @@ function shortcut(text, platform, frontApp = null) {
       return press(platform === "darwin" ? "primary+[" : "alt+left");
     if (/^(?:reload|refresh)(?: (?:the|this) page| page)?$/.test(text))
       return press("primary+r");
+    if (
+      /^(?:(?:pause|play|resume)(?: (?:the|this|it))? video|(?:pause|play) it)$/.test(
+        text,
+      )
+    )
+      return press("k");
+    if (
+      /^(?:un)?mute(?: (?:the|this|it|sound|audio))?(?: video)?$/.test(text)
+    )
+      return press("m");
+    if (/^full ?screen(?: video)?$/.test(text)) return press("f");
   }
 
   const relative =

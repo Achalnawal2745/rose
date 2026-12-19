@@ -48,6 +48,7 @@ const {
   local,
 } = require("./commands");
 const { windowsApps, openWindowsApp } = require("./windows-apps");
+const { runTileCommand } = require("./tile");
 const Live = require("./realtime");
 const { Gemini } = require("./gemini");
 const LocalVision = require("./local-vision");
@@ -1304,6 +1305,7 @@ function cancel() {
   if (!numbers.active) clearOverlay();
 }
 function stop(message = "") {
+  flushTurn({ ok: !message, error: message || "Stopped" });
   dropChain();
   numbers.clear();
   shortcuts.reset();
@@ -1345,6 +1347,11 @@ function finish(message, kind = "done") {
       ? paused(tr("Paused · The target changed. Ask again."))
       : unsure(tr);
   }
+  flushTurn({
+    ok: !["notice", "problem"].includes(kind),
+    reply: message,
+    error: ["notice", "problem"].includes(kind) ? message : "",
+  });
   guard.reset(numbers.active);
   restPointer();
   visibility?.restore();
@@ -1654,7 +1661,8 @@ function alreadyThere(name) {
 // What the bar says while something happens. Never the words being typed.
 function doing({ action, text }) {
   if (operations.includes(action))
-    return action.replace("_", " ") + " · " + text;
+    return action.replace(/_/g, " ") + " · " + text;
+  if (action === "tile_windows") return "Tiling windows";
   if (action === "gmail_compose") return "Opening Gmail";
   if (action === "select_file") return "Selecting file";
   if (action === "save_screenshot") return "Saving screenshot";
@@ -1755,7 +1763,9 @@ async function calculate(step) {
   return answer;
 }
 async function act(steps, localOnly = false, expectedWindow) {
-  logger.info("act", (localOnly ? "local " : "ai ") + steps.map(logger.stepSummary).join(" | "));
+  const summary = (localOnly ? "local " : "ai ") + steps.map(logger.stepSummary).join(" | ");
+  logger.info("act", summary);
+  if (activeTurn) activeTurn.actions.push(summary);
   validate(steps);
   if (steps[0]?.action === "calculate") return calculate(steps[0]);
   if (!steps.every((s) => ["label", "line", "box", "wait"].includes(s.action)))
@@ -2010,6 +2020,17 @@ async function execute(
       if (windowAction) {
         result = await windowAction(check);
         rememberAction(`${result} (${s.text})`);
+        if (index < steps.length - 1) await verify();
+        if (guard.unverified) break;
+        continue;
+      }
+      if (a === "tile_windows") {
+        const area =
+          process.platform === "win32"
+            ? screen.dipToScreenRect(null, primary().workArea)
+            : primary().workArea;
+        result = await runTileCommand(s, { area, spawnDetached, check });
+        rememberAction(result);
         if (index < steps.length - 1) await verify();
         if (guard.unverified) break;
         continue;
@@ -3181,11 +3202,34 @@ function directOpen(text) {
   if (process.platform !== "win32" || isWorkflow(text)) return false;
   return local(rose.splitCommand(text)[0], config.language)?.action === "open";
 }
+let activeTurn = null;
+function beginTurn(heard) {
+  activeTurn = { startedAt: Date.now(), heard, route: "", actions: [] };
+}
+function setTurnRoute(route) {
+  if (activeTurn && !activeTurn.route) activeTurn.route = route;
+}
+function flushTurn({ ok = true, reply = "", error = "" } = {}) {
+  if (!activeTurn) return;
+  const current = activeTurn;
+  activeTurn = null;
+  logger.turn({
+    route: current.route,
+    heard: current.heard,
+    actions: current.actions,
+    ok,
+    reply,
+    error,
+    ms: Date.now() - current.startedAt,
+  });
+}
+
 async function run(input, after) {
   if (after === undefined) {
     if (queueFollowUp(input)) return;
     dropChain();
   }
+  beginTurn(input);
   // Do the first part now when it is a command of its own, and the rest after.
   if (!isWorkflow(input)) {
     const [head, rest] = rose.splitCommand(input);
@@ -3245,6 +3289,7 @@ async function run(input, after) {
     }
 
     if (saved) {
+      setTurnRoute("workflow");
       logger.info("run", "route=workflow");
       await delay(35);
       if (token !== epoch) return;
@@ -3256,6 +3301,7 @@ async function run(input, after) {
       if (result.startsWith("Paused · ")) stop(result);
       else finish(tr(result), kind);
     } else if (step) {
+      setTurnRoute("shortcut");
       logger.info("run", "route=shortcut " + logger.stepSummary(step));
       if (!["label", "open", "record"].includes(step.action)) await delay(35);
       if (token !== epoch) return;
@@ -3280,16 +3326,19 @@ async function run(input, after) {
         status(tr("Looking at your screen"));
       }
       if (await guard.point(input, config.language)) {
+        setTurnRoute("point");
         logger.info("run", "route=point");
         if (token === epoch) finish(tr("Marked"));
         return;
       }
       if (token !== epoch) return;
       if (!configured()) {
+        setTurnRoute("unconfigured");
         logger.info("run", "route=unconfigured");
         finish(tr("Couldn’t find that on your screen."), "reply");
         return;
       }
+      setTurnRoute("ai");
       logger.info("run", "route=ai provider=" + provider() + " input=" + input);
       const client = connect();
       const request = client.ask(

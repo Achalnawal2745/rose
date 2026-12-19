@@ -2,6 +2,7 @@ const { quickCommand } = require("./languages");
 const { shortcut } = require("./shortcuts");
 const { windowsApps } = require("./windows-apps");
 const windows = require("./window-control");
+const { parseTileCommand } = require("./tile");
 const { fileActions, validateFile } = require("./task-files");
 const logger = require("./logger");
 const { parse: calculation, expression: arithmetic } = require("./calculator");
@@ -221,6 +222,8 @@ function local(input, language, platform = process.platform, frontApp = null) {
   if (platform !== "linux") {
     const windowStep = windows.windowCommand(text);
     if (windowStep) return windowStep;
+    const tileStep = parseTileCommand(text);
+    if (tileStep) return tileStep;
   }
   if (
     /^(?:save (?:a |the )?screenshot|take (?:a )?screenshot and save it|screenshot (?:le(?: lo)?(?: aur)? )?save (?:karo|kar do|kar de)|screenshot (?:lo|le lo|le)|स्क्रीनशॉट (?:ले लो|लो|सेव करो))$/u.test(
@@ -296,14 +299,16 @@ class LocalCommands {
     const s = spoken(input);
     if (previous && this.now() - previous.at < 15000) {
       if (
-        /^(?:a little more|a bit more|scroll a little more)$/.test(s) ||
+        /^(?:a little more|a bit more|scroll a little more|scroll a bit more)$/.test(
+          s,
+        ) ||
         (chineseCommands(language) &&
           /^(?:再滚动一点|再滾動一點|再捲動一點)[。！？.!?]?$/.test(
             input.trim(),
           ))
       )
         return { action: "scroll", dy: previous.direction * 200 };
-      if (s === "again")
+      if (/^(?:again|once more|one more time|keep scrolling)$/.test(s))
         return { action: "scroll", dy: previous.dy || previous.direction * 600 };
       if (/^(?:another|one more|next)(?: full)? (?:page|screen)$/.test(s))
         return {
@@ -327,6 +332,7 @@ class LocalCommands {
 }
 const actions = [
   ...windows.operations,
+  "tile_windows",
   ...fileActions,
   "open",
   "focus",
@@ -455,6 +461,23 @@ function validate(steps) {
         throw Error("Rose couldn't read that calculation.");
       if (steps.length > 1) throw Error("Calculate runs on its own.");
       s.calculator = s.calculator === true;
+      continue;
+    }
+    // "tile_windows" only comes from local grid/corner tiling rules.
+    if (s?.action === "tile_windows") {
+      if (!Number.isInteger(s.count) || s.count < 1 || s.count > 9)
+        throw Error("Expected 1–9 tiled windows.");
+      if (
+        s.urls !== undefined &&
+        (!Array.isArray(s.urls) ||
+          s.urls.length > 9 ||
+          !s.urls.every(
+            (u) =>
+              typeof u === "string" &&
+              (u === "" || /^https?:\/\//i.test(u)),
+          ))
+      )
+        throw Error("Invalid tile URL");
       continue;
     }
     if (!s || !actions.includes(s.action)) throw Error("Unsupported action");

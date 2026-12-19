@@ -36,6 +36,8 @@ function translateCommand(s, platform = process.platform) {
   };
   const clean = raw.toLowerCase().replace(/[.!?।]+$/u, "");
   if (Object.hasOwn(exact, clean)) return exact[clean];
+  if (/^(?:o+z+ ?it|pose it|paws it|pores it|pours it|polls it)$/i.test(clean))
+    return "pause it";
   // Win+D shows the desktop. Windows only: on a Mac, Cmd+D duplicates files.
   if (
     platform === "win32" &&
@@ -132,6 +134,16 @@ const joiner =
 function splitCommand(s) {
   const command = s.trim().replace(prefix, "");
   if (/^(?:type|likho|लिखो|type karo) /i.test(command)) return [command];
+  // Keep multi-window tiling phrases whole so tile.js lays them out together.
+  if (
+    /\b(?:side by side|next to each other|in (?:a )?grid|tiled?|split screen|in quarters)\b/i.test(
+      command,
+    ) ||
+    /^(?:please\s+)?(?:open|launch|start)\s+(?:\d+|two|three|four|five|six)\s+(?:new\s+)?(?:browsers?|windows?|chromes?|braves?|edges?)\b/i.test(
+      command,
+    )
+  )
+    return [command];
   const at = joiner.exec(command);
   if (!at || !at.index) return [command];
   const rest = command.slice(at.index + at[0].length).trim();
