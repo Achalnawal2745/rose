@@ -188,47 +188,58 @@ function paint(d) {
     dictating = false;
   }
   const wake = d.wake !== "off",
-    listening = d.voice || dictating || d.wake === "awake";
+    wakePaused = !!d.wakePaused && wake,
+    listening = (d.voice || dictating || d.wake === "awake") && !wakePaused;
   $("privacy").textContent = d.startingMic
     ? "Mic starting"
     : d.muted
       ? "Mic muted · Tap Space to unmute"
-      : listening
-        ? "Mic on · Listening"
-        : wake
-          ? "Mic on · Hey Rose"
-          : "Mic off";
-  $("privacy").classList.toggle("on", wake || listening);
+      : wakePaused
+        ? "Wake paused · " + d.wakePaused
+        : listening
+          ? "Mic on · Listening"
+          : wake
+            ? "Mic on · Hey Rose" + (d.whistleReady ? " (Offline)" : "")
+            : "Mic off";
+  $("privacy").classList.toggle("on", (wake && !wakePaused) || listening);
   $("state").textContent = d.startingMic
     ? "Starting voice…"
     : d.muted
       ? "Muted"
-      : lab
-        ? "Testing Rose"
-        : listening
-          ? "Listening…"
-          : d.active
-            ? "Working…"
-            : wake
-              ? "Say “Hey Rose”"
-              : "What can I do for you?";
+      : wakePaused
+        ? "Wake paused"
+        : lab
+          ? "Testing Rose"
+          : listening
+            ? "Listening…"
+            : d.active
+              ? "Working…"
+              : wake
+                ? "Say “Hey Rose”"
+                : "What can I do for you?";
   $("hint").textContent = d.startingMic
     ? "Wait for Listening before speaking."
     : d.muted
       ? "Nothing you say reaches the AI. Tap Space once to unmute."
-      : lab
-        ? "Scripted offline session"
-        : d.voice
-          ? "Voice and screen sharing active"
-          : dictating
-            ? "Speak one English command."
-            : d.wake === "awake"
-              ? "Try “open calculator” or “scroll down”."
-              : wake
-                ? d.wake === "armed"
-                  ? "Wake to start AI voice and screen sharing."
-                  : "Follow up within 30 seconds without repeating Hey Rose."
-                : "Type a command or use the microphone.";
+      : wakePaused
+        ? {
+            muted: "Windows microphone is muted. Unmute to resume Hey Rose.",
+            locked: "PC locked or away. Hey Rose resumes automatically when you return.",
+            fullscreen: "Fullscreen app open. Hey Rose resumes when you leave fullscreen.",
+          }[d.wakePaused] || "Hey Rose is paused automatically."
+        : lab
+          ? "Scripted offline session"
+          : d.voice
+            ? "Voice and screen sharing active"
+            : dictating
+              ? "Speak one English command."
+              : d.wake === "awake"
+                ? "Try “open calculator”, “open downloads”, or “scroll down”."
+                : wake
+                  ? d.wake === "armed"
+                    ? "Wake to start AI voice, or say “Hey Rose, <command>”."
+                    : "Follow up within 30 seconds without repeating Hey Rose."
+                  : "Type a command or use the microphone.";
   $("wave").classList.toggle("active", !!(listening || d.active || lab));
   const micModel =
     d.provider === "chatgpt" &&
@@ -243,6 +254,21 @@ function paint(d) {
     $("detail").textContent = "Text: " + d.model + " · Voice: " + micModel;
   for (const b of all("[data-start]"))
     b.textContent = wake ? "Turn off Hey Rose" : "Enable “Hey Rose”";
+  if ($("downloadWhistle")) {
+    $("downloadWhistle").disabled = !!d.whistleDownloading || !!d.whistleReady || wake;
+    $("downloadWhistle").textContent = d.whistleDownloading
+      ? `Downloading… ${d.whistlePercent || 0}%`
+      : d.whistleReady
+        ? "Offline Speech Ready (19 MB)"
+        : "Download Offline Speech (19 MB)";
+  }
+  if ($("whistleStatus")) {
+    $("whistleStatus").textContent = d.whistleDownloading
+      ? `Downloading & verifying SHA-256… ${d.whistlePercent || 0}%`
+      : d.whistleReady
+        ? "Offline Whistle engine verified (WASAPI + VAD). No Windows Speech pack required."
+        : "Optional 19 MB offline Whistle engine (works without Windows Speech or Privacy toggles).";
+  }
   $("mode").disabled = wake;
   $("liveReplies").checked = d.liveReplies !== false;
   if (d.kind === "heard") {
@@ -357,6 +383,7 @@ $("addNote")?.addEventListener("click", async () => {
   if (!appName || !note) return toast("Enter both an app name and a note.");
   if (await action("note-add", { appName, note })) $("noteText").value = "";
 });
+$("downloadWhistle")?.addEventListener("click", () => action("download-whistle"));
 document.querySelector("form").onsubmit = async (e) => {
   e.preventDefault();
   const v = $("prompt").value;

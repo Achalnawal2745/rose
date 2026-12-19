@@ -50,3 +50,84 @@ test("Hi Rose and Hello Rose wake Rose too", () => {
   assert.equal(listener.hear("Hi Rose", 0), "wake");
   assert.equal(listener.hear("hello rose open notepad", 1), "open notepad");
 });
+
+test("fuzzy wake matcher handles 1-letter mishearings and splits one-sentence commands", () => {
+  const { Listener, matchWakePrefix } = require("../app/wake");
+  assert.deepEqual(matchWakePrefix("uh hey roes"), { prefix: "hey roes", rest: "" });
+  assert.deepEqual(matchWakePrefix("Hi roze, open Downloads!"), { prefix: "hi roze", rest: "open Downloads!" });
+
+  const listener = new Listener();
+  assert.equal(listener.hear("Hey ros", 10), "wake");
+  assert.equal(listener.hear("Ok rows, notepad kholo", 11), "open notepad");
+
+  assert.deepEqual(
+    listener.hearDetailed("Hey roes, open downloads", 12, {
+      requirePrefix: true,
+      allowFreeform: true,
+      isLocal: (t) => Boolean(local(t, "auto", "win32")),
+    }),
+    { kind: "command", text: "open downloads", local: true },
+  );
+  assert.deepEqual(
+    listener.hearDetailed("Hey Rose, check my inbox", 13, {
+      requirePrefix: true,
+      allowFreeform: true,
+      isLocal: (t) => Boolean(local(t, "auto", "win32")),
+    }),
+    { kind: "command", text: "check my inbox", local: false },
+  );
+  assert.equal(
+    listener.hearDetailed("Hey Rose, don't open downloads", 14, {
+      requirePrefix: true,
+      allowFreeform: true,
+      isLocal: (t) => Boolean(local(t, "auto", "win32")),
+    }),
+    null,
+  );
+});
+
+test("Whistle downloader verifies SHA-256 checksums and rejects corrupted or HTTP downloads", async () => {
+  const fs = require("node:fs");
+  const fsp = require("node:fs/promises");
+  const os = require("node:os");
+  const path = require("node:path");
+  const crypto = require("node:crypto");
+  const { FILES, downloadWhistle, verifyWhistle } = require("../app/whistle");
+
+  const dir = await fsp.mkdtemp(path.join(os.tmpdir(), "rose-whistle-"));
+  const orig = FILES.map((f) => ({ ...f }));
+  try {
+    const sampleA = Buffer.from("fake-whistle-model");
+    const sampleB = Buffer.from("fake-needle-bin");
+    FILES[0].sha256 = crypto.createHash("sha256").update(sampleA).digest("hex");
+    FILES[0].max = 1024;
+    FILES[1].sha256 = crypto.createHash("sha256").update(sampleB).digest("hex");
+    FILES[1].max = 1024;
+
+    await assert.rejects(
+      () =>
+        downloadWhistle(dir, {
+          request: async () => new Response(Buffer.from("corrupted"), { status: 200 }),
+        }),
+      /Checksum mismatch/,
+    );
+    assert.equal(fs.existsSync(path.join(dir, "whistle.cact.part")), false);
+
+    const progress = [];
+    await downloadWhistle(dir, {
+      onProgress: (p) => progress.push(p.percent),
+      request: async (url) => {
+        const body = url.includes("whistle.cact") ? sampleA : sampleB;
+        return new Response(body, {
+          status: 200,
+          headers: { "content-length": String(body.length) },
+        });
+      },
+    });
+    assert.equal(await verifyWhistle(dir), true);
+    assert.equal(progress.at(-1), 100);
+  } finally {
+    FILES.forEach((f, i) => Object.assign(f, orig[i]));
+    await fsp.rm(dir, { recursive: true, force: true });
+  }
+});

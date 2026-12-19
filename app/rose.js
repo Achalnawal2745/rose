@@ -10,18 +10,44 @@ const {
   splitCommand,
   followUp,
 } = require("./rose-commands");
+const { local } = require("./commands");
+const {
+  hasWhistleFiles,
+  verifyWhistle,
+  downloadWhistle,
+} = require("./whistle");
+const { nativeHelperPath } = require("./controls/windows");
+const wakeSpec = require("./wake.json");
 const logger = require("./logger");
 function speechErrorMessage(code) {
   const c = String(code || "").trim();
   if (c === "PRIVACY_POLICY")
-    return "Turn on Online speech recognition in Windows Settings → Privacy & security → Speech (or install an English Speech pack in Time & language → Speech).";
+    return "Turn on Online speech recognition in Windows Settings → Privacy & security → Speech, or click Download Offline Speech (19 MB) in Voice.";
   if (c === "NO_RECOGNIZER")
-    return "Install an English Speech pack in Windows Settings → Time & language → Speech, or turn on Online speech recognition in Privacy & security → Speech.";
+    return "Install an English Speech pack in Time & language → Speech, or click Download Offline Speech (19 MB) in Voice.";
   if (c === "MIC")
     return "Microphone unavailable or blocked. Allow microphone access in Windows Settings → Privacy & security → Microphone.";
+  if (c === "MISSING_WHISTLE")
+    return "Offline speech files are missing. Download Offline Speech (19 MB) in Voice.";
   return c
     ? "Windows speech failed: " + c
     : "Check microphone permission and Windows English speech settings.";
+}
+function parseSpeechLine(line) {
+  const raw = String(line || "").trim();
+  if (!raw) return null;
+  if (raw.startsWith("{")) {
+    try {
+      const obj = JSON.parse(raw);
+      if (obj && typeof obj.type === "string") return obj;
+    } catch {}
+  }
+  if (raw === "READY") return { type: "ready", engine: "windows" };
+  if (raw.startsWith("ERR ")) return { type: "error", code: raw.slice(4).trim(), message: "" };
+  if (raw.startsWith("UNSURE ")) return { type: "unsure", text: raw.slice(7) };
+  if (raw.startsWith("HEARD ")) return { type: "heard", text: raw.slice(6), confidence: "High" };
+  if (raw.startsWith("TEXT ")) return { type: "heard", text: raw.slice(5), confidence: "High" };
+  return null;
 }
 function chrome() {
   for (const key of ["ProgramFiles", "ProgramFiles(x86)", "LOCALAPPDATA"]) {
@@ -88,22 +114,70 @@ function start(adapter) {
   try {
     sound = fs.readFileSync(soundPath, "utf8") !== "off";
   } catch {}
+  const whistleDir = path.join(app.getPath("userData"), "whistle");
   let listener,
     wakeState = "off",
     // "live" or "local" while the person wants Hey Rose. An AI voice session
     // pauses the listener; it comes back when that session ends.
     wakeMode = null,
+    wakePaused = "",
+    whistleReady = windows && hasWhistleFiles(whistleDir),
+    whistleDownloading = false,
+    whistlePercent = 0,
+    speechEngine = whistleReady ? "whistle" : "windows",
     idle,
     pending = false;
+  if (windows) {
+    verifyWhistle(whistleDir)
+      .then((ok) => {
+        whistleReady = ok;
+        speechEngine = ok ? "whistle" : "windows";
+        if (!w.isDestroyed()) notify("sync", "");
+      })
+      .catch(() => {});
+  }
   const state = () => ({
     ...adapter.state(),
     theme: nativeTheme.themeSource,
     wake: wakeState,
+    wakePaused,
+    whistleReady,
+    whistleDownloading,
+    whistlePercent,
+    speechEngine,
     sound,
-    // Hey Rose, dictation and spoken replies use Windows speech.
+    // Hey Rose, dictation and spoken replies use Windows speech or offline Whistle.
     windows,
     lab: windows && fs.existsSync(labPython),
   });
+  function speechSpawnArgs(dictateOnce) {
+    const helper = windows ? nativeHelperPath() : null;
+    if (helper && whistleReady) {
+      return {
+        cmd: helper,
+        args: dictateOnce
+          ? ["--dictate-whistle", whistleDir]
+          : ["--listen-whistle", whistleDir, "Hey Rose", "Rose", ...wakeSpec.wake.slice(0, 6)],
+        engine: "whistle",
+        stdio: ["pipe", "pipe", "pipe"],
+      };
+    }
+    if (helper) {
+      return {
+        cmd: helper,
+        args: [dictateOnce ? "--dictate-winrt" : "--listen-winrt"],
+        engine: "winrt",
+        stdio: ["pipe", "pipe", "pipe"],
+      };
+    }
+    const { SystemRoot } = process.env;
+    return {
+      cmd: path.join(SystemRoot, "System32/WindowsPowerShell/v1.0/powershell.exe"),
+      args: ["-NoProfile", "-NonInteractive", "-File", script(dictateOnce ? "dictate.ps1" : "wake.ps1")],
+      engine: "windows",
+      stdio: ["ignore", "pipe", "pipe"],
+    };
+  }
   let chimed = 0;
   function chime(kind = "on") {
     if (!sound || pulse.isDestroyed()) return;
@@ -116,28 +190,37 @@ function start(adapter) {
   function disableWake() {
     clearTimeout(idle);
     wakeState = "off";
+    wakePaused = "";
     if (listener) {
       listener.kill();
       listener = null;
     }
   }
-  function enableWake(cloud) {
+  async function enableWake(cloud) {
     wakeMode = cloud ? "live" : "local";
+    wakePaused = "";
+    if (windows) {
+      whistleReady = await verifyWhistle(whistleDir).catch(() => false);
+      speechEngine = whistleReady ? "whistle" : nativeHelperPath() ? "winrt" : "windows";
+    }
     const { Listener } = require("./wake");
     const session = new Listener();
     const { SystemRoot, APPDATA, LOCALAPPDATA, USERPROFILE, TEMP, PATH } =
       process.env;
-    const child = (listener = spawn(
-      path.join(SystemRoot, "System32/WindowsPowerShell/v1.0/powershell.exe"),
-      ["-NoProfile", "-NonInteractive", "-File", script("wake.ps1")],
-      {
-        env: { SystemRoot, APPDATA, LOCALAPPDATA, USERPROFILE, TEMP, PATH },
-        windowsHide: true,
-        stdio: ["ignore", "pipe", "pipe"],
-      },
-    ));
+    const target = speechSpawnArgs(false);
+    speechEngine = target.engine;
+    const child = (listener = spawn(target.cmd, target.args, {
+      env: { SystemRoot, APPDATA, LOCALAPPDATA, USERPROFILE, TEMP, PATH },
+      windowsHide: true,
+      stdio: target.stdio,
+    }));
     wakeState = "starting";
-    notify("wake", "Starting local speech recognition");
+    notify(
+      "wake",
+      speechEngine === "whistle"
+        ? "Starting offline speech (Whistle)"
+        : "Starting local speech recognition",
+    );
     let wakeFailure = "";
     const failed = () => {
       if (listener === child) {
@@ -162,25 +245,44 @@ function start(adapter) {
       .createInterface({ input: child.stdout })
       .on("line", async (line) => {
         if (listener !== child) return;
-        if (line.startsWith("ERR ")) {
-          wakeFailure = line.slice(4).trim();
-          logger.warn("wake", "ERR " + wakeFailure);
+        const ev = parseSpeechLine(line);
+        if (!ev) return;
+        if (ev.type === "error") {
+          wakeFailure = ev.code || ev.message || "";
+          logger.warn("wake", "ERR " + wakeFailure + (ev.message ? " " + ev.message : ""));
           return;
         }
         const standby = () => {
+          wakePaused = "";
           wakeState = cloud ? "armed" : "standby";
           notify(
             "wake",
             cloud ? "Say Hey Rose to start AI voice" : "Say Hey Rose to wake",
           );
         };
-        if (line === "READY") {
+        if (ev.type === "ready") {
+          if (ev.engine) speechEngine = ev.engine;
+          standby();
+          return;
+        }
+        if (ev.type === "pause") {
+          wakePaused = ev.reason || "paused";
+          const labels = {
+            muted: "Wake paused · Mic is muted",
+            locked: "Wake paused · PC locked or away",
+            fullscreen: "Wake paused · Fullscreen app active",
+          };
+          notify("wake", labels[wakePaused] || "Wake paused");
+          return;
+        }
+        if (ev.type === "resume") {
+          wakePaused = "";
           standby();
           return;
         }
         // Heard without enough confidence: never run it. Stop still stops.
-        if (line.startsWith("UNSURE ")) {
-          const doubt = session.doubt(line.slice(7));
+        if (ev.type === "unsure") {
+          const doubt = session.doubt(ev.text || "");
           if (doubt === "stop") {
             chime("off");
             halt();
@@ -188,17 +290,24 @@ function start(adapter) {
             notify("wake", "Did you say “" + doubt + "”? Say it again.");
           return;
         }
-        if (!line.startsWith("HEARD ")) return;
-        const cmd = session.hear(line.slice(6), Date.now(), cloud);
-        if (!cmd) return;
+        if (ev.type !== "heard") return;
+        const rich = session.hearDetailed(ev.text || "", Date.now(), {
+          requirePrefix: cloud,
+          allowFreeform: cloud || !!adapter.state().configured,
+          isLocal: (phrase) =>
+            Boolean(local(phrase, "auto", process.platform) || translateCommand(phrase)),
+        });
+        if (!rich) return;
+        const isFreeform = rich.kind === "command";
+        const cmd = isFreeform ? rich.text : rich.command;
         if (cmd === "stop") {
           chime("off");
           halt();
           return;
         }
-        const startLive = cloud && cmd === "wake";
+        const startLive = !isFreeform && cloud && cmd === "wake";
         clearTimeout(idle);
-        if (cmd === "sleep") {
+        if (!isFreeform && cmd === "sleep") {
           chime("off");
           generation++;
           standby();
@@ -207,14 +316,14 @@ function start(adapter) {
         chime("on");
         wakeState = cloud ? "armed" : "awake";
         idle = setTimeout(standby, 30000);
-        if (cmd === "help") {
+        if (!isFreeform && cmd === "help") {
           notify(
             "wake",
             "Try open Notepad, open Chrome, open calculator, scroll down or show numbers.",
           );
           return;
         }
-        if (cmd === "wake" && !cloud) {
+        if (!isFreeform && cmd === "wake" && !cloud) {
           notify("wake", "Listening for commands for 30 seconds");
           return;
         }
@@ -232,7 +341,7 @@ function start(adapter) {
           );
         } else notify("wake", "Heard · " + cmd);
         try {
-          if (cmd === "youtube search") {
+          if (!isFreeform && cmd === "youtube search") {
             disableWake();
             show();
             await new Promise((r) => setTimeout(r, 300));
@@ -240,7 +349,7 @@ function start(adapter) {
               dictate("YouTube par ");
             return;
           }
-          if (cmd === "open youtube") {
+          if (!isFreeform && cmd === "open youtube") {
             await web(cmd);
             return;
           }
@@ -251,10 +360,14 @@ function start(adapter) {
             w.isDestroyed() ||
             adapter.state().active ||
             (!cloud && listener !== child) ||
-            (cloud && !adapter.state().direct)
+            (startLive && !adapter.state().direct)
           )
             return;
-          await adapter.dispatch(cloud ? "voice" : "send", cloud ? "" : cmd);
+          if (!isFreeform && startLive) {
+            await adapter.dispatch("voice", "");
+          } else {
+            await adapter.dispatch("send", cmd);
+          }
         } catch {
           notify("error", "Command interrupted");
         } finally {
@@ -427,16 +540,18 @@ function start(adapter) {
   function dictate(prefix = "") {
     const { SystemRoot, APPDATA, LOCALAPPDATA, USERPROFILE, TEMP, PATH } =
       process.env;
-    const p = (dictation = spawn(
-      path.join(SystemRoot, "System32/WindowsPowerShell/v1.0/powershell.exe"),
-      ["-NoProfile", "-NonInteractive", "-File", script("dictate.ps1")],
-      {
-        env: { SystemRoot, APPDATA, LOCALAPPDATA, USERPROFILE, TEMP, PATH },
-        windowsHide: true,
-        stdio: ["ignore", "pipe", "pipe"],
-      },
-    ));
-    notify("dictating", "Starting Windows speech • English");
+    const target = speechSpawnArgs(true);
+    const p = (dictation = spawn(target.cmd, target.args, {
+      env: { SystemRoot, APPDATA, LOCALAPPDATA, USERPROFILE, TEMP, PATH },
+      windowsHide: true,
+      stdio: target.stdio,
+    }));
+    notify(
+      "dictating",
+      target.engine === "whistle"
+        ? "Starting offline speech (Whistle) • English"
+        : "Starting Windows speech • English",
+    );
     let dictateFailure = "";
     p.stderr?.on("data", (buf) => {
       const msg = String(buf || "").trim();
@@ -483,16 +598,18 @@ function start(adapter) {
       .createInterface({ input: p.stdout })
       .on("line", (s) => {
         if (dictation !== p) return;
-        if (s.startsWith("ERR ")) {
-          dictateFailure = s.slice(4).trim();
+        const ev = parseSpeechLine(s);
+        if (!ev) return;
+        if (ev.type === "error") {
+          dictateFailure = ev.code || ev.message || "";
           logger.warn("dictate", "ERR " + dictateFailure);
           return;
         }
-        if (s === "READY" && prefix)
+        if (ev.type === "ready" && prefix)
           notify("dictating", "What should I search for on YouTube?");
-        else if (s === "READY")
+        else if (ev.type === "ready")
           notify("dictating", "Listening locally • one English command");
-        if (s.startsWith("TEXT ")) end(s.slice(5));
+        if (ev.type === "heard" && ev.text) end(ev.text);
       });
     p.on("exit", () => end());
     p.on("error", () => end());
@@ -665,6 +782,34 @@ function start(adapter) {
       return;
     if (openingPage || lab || dictation || pending || adapter.state().active)
       return "Stop the current task first.";
+    if (op === "download-whistle") {
+      if (!windows) return "Offline Whistle speech is for Windows.";
+      if (whistleDownloading) return;
+      whistleDownloading = true;
+      whistlePercent = 0;
+      notify("sync", "Downloading offline speech (19 MB)…");
+      downloadWhistle(whistleDir, {
+        onProgress: ({ file, percent }) => {
+          whistlePercent = percent;
+          notify("sync", `Downloading ${file} (${percent}%)`);
+        },
+      })
+        .then(() => {
+          whistleReady = true;
+          speechEngine = "whistle";
+          notify("sync", "Offline speech ready (Whistle 19 MB)");
+        })
+        .catch((err) => {
+          whistleReady = false;
+          logger.warn("whistle", err?.message || "download failed");
+          notify("error", err?.message || "Offline speech download failed.");
+        })
+        .finally(() => {
+          whistleDownloading = false;
+          notify("sync", "");
+        });
+      return state();
+    }
     if (op === "wake") {
       if (listener) {
         halt();

@@ -4,6 +4,8 @@ mod capture;
 mod input;
 mod protocol;
 #[cfg(windows)]
+mod speech;
+#[cfg(windows)]
 mod win;
 
 use std::io::{self, BufRead, Write};
@@ -18,6 +20,32 @@ fn main() {
     #[cfg(windows)]
     {
         win::init_thread_com_and_dpi();
+        let args: Vec<String> = std::env::args().collect();
+        if args.get(1).map(String::as_str) == Some("--guards") {
+            let reason = speech::guard_reason();
+            println!("{}", serde_json::json!({ "paused": reason.is_some(), "reason": reason }));
+            return;
+        }
+        if matches!(
+            args.get(1).map(String::as_str),
+            Some("--listen-whistle" | "--dictate-whistle")
+        ) {
+            let dictate_once = args[1] == "--dictate-whistle";
+            let Some(dir) = args.get(2).filter(|s| !s.is_empty()) else {
+                std::process::exit(2);
+            };
+            let keywords: Vec<String> = args.iter().skip(3).cloned().collect();
+            speech::run_whistle(std::path::Path::new(dir), &keywords, dictate_once);
+            return;
+        }
+        if matches!(
+            args.get(1).map(String::as_str),
+            Some("--listen-winrt" | "--dictate-winrt")
+        ) {
+            speech::run_winrt(args[1] == "--dictate-winrt");
+            return;
+        }
+
         let stdin = io::stdin();
         let mut lines = stdin.lock().lines();
         let mut engine: Option<capture::CaptureEngine> = None;
