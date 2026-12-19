@@ -65,7 +65,11 @@ function cleanShortcutName(stem) {
 
 // Discover Start Menu .lnk shortcuts on Windows so installed apps (VLC, WordPad,
 // Paint, etc.) open safely without maintaining a huge static allowlist.
-function discoverStartMenuApps({ env = process.env, exists = isFile } = {}) {
+function discoverStartMenuApps({
+  env = process.env,
+  exists = isFile,
+  readDir = readdirSync,
+} = {}) {
   const map = new Map();
   const roots = [
     env.ProgramData &&
@@ -78,7 +82,7 @@ function discoverStartMenuApps({ env = process.env, exists = isFile } = {}) {
     if (depth > 4) return;
     let entries;
     try {
-      entries = readdirSync(dir, { withFileTypes: true });
+      entries = readDir(dir, { withFileTypes: true });
     } catch {
       return;
     }

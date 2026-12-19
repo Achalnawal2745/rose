@@ -1,9 +1,7 @@
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
 const { EventEmitter } = require("node:events");
-const fs = require("node:fs");
-const os = require("node:os");
-const path = require("node:path");
+const { win32: path } = require("node:path");
 const {
   discoverStartMenuApps,
   openWindowsApp,
@@ -13,20 +11,23 @@ const { cost, cardNumber } = require("../app/controls/cost");
 const { Guard } = require("../app/controls/guard");
 
 test("Start Menu shortcut discovery filters unsafe entries and launches valid .lnk files", async () => {
-  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "rose-start-"));
-  const menu = path.join(tmp, "Microsoft", "Windows", "Start Menu", "Programs");
-  const tools = path.join(menu, "Tools");
-  fs.mkdirSync(tools, { recursive: true });
+  const programs = "C:\\ProgramData\\Microsoft\\Windows\\Start Menu\\Programs";
+  const tools = path.join(programs, "Tools");
   const vlc = path.join(tools, "VLC media player.lnk");
-  const uninstall = path.join(tools, "Uninstall VLC.lnk");
-  const ps = path.join(tools, "Windows PowerShell.lnk");
-  fs.writeFileSync(vlc, "");
-  fs.writeFileSync(uninstall, "");
-  fs.writeFileSync(ps, "");
+  const entry = (name, dir = false) => ({ name, isDirectory: () => dir });
+  const tree = {
+    [programs]: [entry("Tools", true)],
+    [tools]: [
+      entry("VLC media player.lnk"),
+      entry("Uninstall VLC.lnk"),
+      entry("Windows PowerShell.lnk"),
+    ],
+  };
 
   const found = discoverStartMenuApps({
-    env: { ProgramData: tmp },
-    exists: (p) => fs.existsSync(p),
+    env: { ProgramData: "C:\\ProgramData" },
+    exists: (p) => p === vlc,
+    readDir: (dir) => tree[dir] || [],
   });
   assert.equal(found.get("vlc media player"), vlc);
   assert.equal(found.has("uninstall vlc"), false);
@@ -37,7 +38,7 @@ test("Start Menu shortcut discovery filters unsafe entries and launches valid .l
   let launched = null;
   const explorer = "C:\\Windows\\explorer.exe";
   await openWindowsApp("vlc media player", {
-    env: { SystemRoot: "C:\\Windows", ProgramData: tmp },
+    env: { SystemRoot: "C:\\Windows", ProgramData: "C:\\ProgramData" },
     exists: (p) => p === explorer || p === vlc,
     startApps: found,
     run(file, argv, opts) {
@@ -49,7 +50,6 @@ test("Start Menu shortcut discovery filters unsafe entries and launches valid .l
     },
   });
   assert.deepEqual(launched, { file: explorer, argv: [vlc], shell: false });
-  fs.rmSync(tmp, { recursive: true, force: true });
 });
 
 test("cardNumber detects Luhn-valid card numbers without false positives", () => {
