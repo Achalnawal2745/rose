@@ -159,9 +159,23 @@ Rose isn't signed with a paid code-signing certificate yet, so Windows and Chrom
 | To                              | Do this                                                                                   |
 | ------------------------------- | ----------------------------------------------------------------------------------------- |
 | Open the command bar            | <kbd>Ctrl</kbd>+<kbd>Space</kbd> (falls back to <kbd>Alt</kbd>+<kbd>Space</kbd> if taken) |
-| Talk hands-free                 | Dashboard → **Voice** → turn on **"Hey Rose"**                                            |
+| Talk hands-free                 | Turn on **Enable “Hey Rose”** (see steps below)                                           |
 | Start or stop from the keyboard | Turn on **Use Space shortcuts**, then double-tap <kbd>Space</kbd>. One tap mutes the mic. |
 | Stop everything                 | <kbd>Esc</kbd>, the **Stop** button, or say _"stop"_ / _"ruko"_                           |
+
+### 🎤 How to enable `"Hey Rose"` voice wake (Windows)
+
+1. **Allow Windows Speech (one-time setup):**
+   - **Fastest on Windows 11 (`en-IN` / `en-US`):** Open **Windows Settings → Privacy & security → Speech** and turn **On** **Online speech recognition**, **or**
+   - **Offline Desktop Speech:** Open **Windows Settings → Time & language → Speech** and add an **English** Speech pack (e.g. **English (United States)** or **English (India)**).
+   - Also check **Windows Settings → Privacy & security → Microphone** and ensure **Let desktop apps access your microphone** is **On**.
+2. **Turn it on inside Rose:**
+   - Open Rose → go to the **Voice** tab (or click **Enable “Hey Rose”** on Home).
+   - Choose a wake mode:
+     - **Start AI voice after wake** *(recommended if Gemini Live / OpenAI Realtime is connected — say "Hey Rose", hear the chime, then speak any request)*
+     - **Local commands** *(runs built-in shortcuts like `"Hey Rose, open Chrome"` or `"notepad kholo"` without AI calls)*
+   - Click **Enable “Hey Rose”** → **Allow**. Once status says **Say “Hey Rose”**, talk normally.
+3. **Instant alternative (no Windows Speech needed):** Turn on **Use Space shortcuts** in Rose and **double-tap <kbd>Space</kbd>** anywhere to start or stop AI voice.
 
 ---
 
@@ -447,7 +461,7 @@ Without `rose-win.exe`, Rose falls back to PowerShell.
 | Data                         | When                                                             | Where                     |
 | ---------------------------- | ---------------------------------------------------------------- | ------------------------- |
 | Screenshots and your request | Only during a task or voice session                              | Only your chosen provider |
-| "Hey Rose" audio             | Never. Wake word is recognised locally.                          | Stays on your PC          |
+| `"Hey Rose"` audio           | Only local desktop speech is offline; Windows WinRT fallback uses Windows Speech if enabled | Your PC (or Windows Speech if WinRT fallback is used) |
 | Open window titles           | Only if **Share desktop context with AI** is on (off by default) | Only your chosen provider |
 | Everything                   | Never, with a local model (Ollama, LM Studio)                    | Stays on your PC          |
 
@@ -572,9 +586,10 @@ Windows draws it whenever an app captures the screen. Rose keeps one capture ses
 
 <br />
 
-1. Install **English (United States)** speech under **Settings → Time & language → Speech**.
-2. Allow microphone access for desktop apps under **Settings → Privacy & security → Microphone**.
-3. Make sure your mic is the default input device.
+1. Open **Windows Settings → Privacy & security → Speech** and turn **On** **Online speech recognition**, **or** install an **English** Speech pack under **Settings → Time & language → Speech**.
+2. Allow microphone access for desktop apps under **Settings → Privacy & security → Microphone** and make sure your mic is the default input device.
+3. In Rose, click **Enable “Hey Rose” → Allow** (choose **Start AI voice after wake** if you want full AI commands after saying *"Hey Rose"*).
+4. Still blocked? Double-tap <kbd>Space</kbd> (with **Use Space shortcuts** enabled) to start voice directly without Windows Speech, or check `%AppData%\Rose\logs\rose.log` for speech details.
 
 </details>
 
