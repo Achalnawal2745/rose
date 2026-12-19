@@ -46,7 +46,9 @@ jobs:
           New-Item -ItemType Directory -Force assets/win | Out-Null
           Copy-Item native/rose-win/target/release/rose-win.exe assets/win/rose-win.exe
       - name: Build the installer and portable zip
-        run: npx electron-builder --win --x64 --publish never
+        run: |
+          $ver = $env:TAG -replace '^v', ''
+          if ($ver -match '^\d+\.\d+\.\d+') { npx electron-builder --win --x64 --publish never "-c.extraMetadata.version=$ver" } else { npx electron-builder --win --x64 --publish never }
       - name: Upload to the release
         shell: bash
         env:
@@ -76,7 +78,13 @@ jobs:
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: "false"
         # Ad-hoc signed, not notarized: see the README for the first launch.
-        run: npx electron-builder --mac dmg zip --arm64 --publish never -c.mac.identity=-
+        run: |
+          VER="${TAG#v}"
+          if [[ "$VER" =~ ^[0-9]+\.[0-9]+\.[0-9]+ ]]; then
+            npx electron-builder --mac dmg zip --arm64 --publish never -c.mac.identity=- -c.extraMetadata.version="$VER"
+          else
+            npx electron-builder --mac dmg zip --arm64 --publish never -c.mac.identity=-
+          fi
       - name: Upload to the release
         env:
           GH_TOKEN: ${{ github.token }}
