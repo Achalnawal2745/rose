@@ -7,7 +7,13 @@ if ($Speak) {
     try { $speaker.Speak([Console]::ReadLine()) } finally { $speaker.Dispose() }
     exit
 }
-$engine = [System.Speech.Recognition.SpeechRecognitionEngine]::new([Globalization.CultureInfo]::GetCultureInfo('en-US'))
+. (Join-Path $PSScriptRoot 'win-speech.ps1')
+$info = Get-DesktopRecognizer
+if ($null -eq $info) {
+    Start-WinRtSpeech -Mode dictate
+    exit 0
+}
+$engine = [System.Speech.Recognition.SpeechRecognitionEngine]::new($info)
 try {
     $engine.LoadGrammar([System.Speech.Recognition.DictationGrammar]::new())
     $engine.SetInputToDefaultAudioDevice()
@@ -18,4 +24,6 @@ try {
             [Console]::WriteLine('TEXT ' + $r.Text)
         }
     }
-} finally { $engine.Dispose() }
+} finally {
+    $engine.Dispose()
+}

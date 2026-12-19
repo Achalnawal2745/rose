@@ -10,6 +10,19 @@ const {
   splitCommand,
   followUp,
 } = require("./rose-commands");
+const logger = require("./logger");
+function speechErrorMessage(code) {
+  const c = String(code || "").trim();
+  if (c === "PRIVACY_POLICY")
+    return "Turn on Online speech recognition in Windows Settings → Privacy & security → Speech (or install an English Speech pack in Time & language → Speech).";
+  if (c === "NO_RECOGNIZER")
+    return "Install an English Speech pack in Windows Settings → Time & language → Speech, or turn on Online speech recognition in Privacy & security → Speech.";
+  if (c === "MIC")
+    return "Microphone unavailable or blocked. Allow microphone access in Windows Settings → Privacy & security → Microphone.";
+  return c
+    ? "Windows speech failed: " + c
+    : "Check microphone permission and Windows English speech settings.";
+}
 function chrome() {
   for (const key of ["ProgramFiles", "ProgramFiles(x86)", "LOCALAPPDATA"]) {
     const root = process.env[key];
@@ -120,26 +133,40 @@ function start(adapter) {
       {
         env: { SystemRoot, APPDATA, LOCALAPPDATA, USERPROFILE, TEMP, PATH },
         windowsHide: true,
-        stdio: ["ignore", "pipe", "ignore"],
+        stdio: ["ignore", "pipe", "pipe"],
       },
     ));
     wakeState = "starting";
     notify("wake", "Starting local speech recognition");
+    let wakeFailure = "";
     const failed = () => {
       if (listener === child) {
         disableWake();
-        notify(
-          "error",
-          "Check microphone permission and Windows English (US) speech.",
-        );
+        notify("error", speechErrorMessage(wakeFailure));
       }
     };
-    child.on("error", failed);
-    child.on("exit", failed);
+    child.stderr?.on("data", (buf) => {
+      const msg = String(buf || "").trim();
+      if (msg) logger.warn("wake", msg);
+    });
+    child.on("error", (err) => {
+      logger.warn("wake", err?.message || "spawn error");
+      failed();
+    });
+    child.on("exit", (code) => {
+      if (code && listener === child)
+        logger.warn("wake", "exit code=" + code + (wakeFailure ? " " + wakeFailure : ""));
+      failed();
+    });
     require("node:readline")
       .createInterface({ input: child.stdout })
       .on("line", async (line) => {
         if (listener !== child) return;
+        if (line.startsWith("ERR ")) {
+          wakeFailure = line.slice(4).trim();
+          logger.warn("wake", "ERR " + wakeFailure);
+          return;
+        }
         const standby = () => {
           wakeState = cloud ? "armed" : "standby";
           notify(
@@ -406,10 +433,15 @@ function start(adapter) {
       {
         env: { SystemRoot, APPDATA, LOCALAPPDATA, USERPROFILE, TEMP, PATH },
         windowsHide: true,
-        stdio: ["ignore", "pipe", "ignore"],
+        stdio: ["ignore", "pipe", "pipe"],
       },
     ));
-    notify("dictating", "Starting Windows speech • English US");
+    notify("dictating", "Starting Windows speech • English");
+    let dictateFailure = "";
+    p.stderr?.on("data", (buf) => {
+      const msg = String(buf || "").trim();
+      if (msg) logger.warn("dictate", msg);
+    });
     const resumeToken = generation;
     async function end(text) {
       if (dictation !== p) return;
@@ -417,7 +449,13 @@ function start(adapter) {
       p.kill();
       if (prefix) {
         if (text?.trim()) await web(prefix + text.trim().slice(0, 300));
-        else notify("error", "I missed the search. Say YouTube search again.");
+        else
+          notify(
+            "error",
+            dictateFailure
+              ? speechErrorMessage(dictateFailure)
+              : "I missed the search. Say YouTube search again.",
+          );
         if (
           !w.isDestroyed() &&
           !listener &&
@@ -436,13 +474,20 @@ function start(adapter) {
         text ? "dictated" : "error",
         text
           ? "Voice draft ready • review and send"
-          : "No speech detected. Check your Windows microphone.",
+          : dictateFailure
+            ? speechErrorMessage(dictateFailure)
+            : "No speech detected. Check your Windows microphone.",
       );
     }
     require("node:readline")
       .createInterface({ input: p.stdout })
       .on("line", (s) => {
         if (dictation !== p) return;
+        if (s.startsWith("ERR ")) {
+          dictateFailure = s.slice(4).trim();
+          logger.warn("dictate", "ERR " + dictateFailure);
+          return;
+        }
         if (s === "READY" && prefix)
           notify("dictating", "What should I search for on YouTube?");
         else if (s === "READY")
