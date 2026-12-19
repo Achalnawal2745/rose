@@ -1,10 +1,14 @@
 #[cfg(windows)]
+mod apps;
+#[cfg(windows)]
 mod capture;
 #[cfg(windows)]
 mod input;
 mod protocol;
 #[cfg(windows)]
 mod speech;
+#[cfg(windows)]
+mod tools;
 #[cfg(windows)]
 mod win;
 
@@ -43,6 +47,37 @@ fn main() {
             Some("--listen-winrt" | "--dictate-winrt")
         ) {
             speech::run_winrt(args[1] == "--dictate-winrt");
+            return;
+        }
+        if args.get(1).map(String::as_str) == Some("--list-apps") {
+            let list = apps::discover_apps();
+            println!("{}", serde_json::to_string(&list).unwrap_or_else(|_| "[]".into()));
+            return;
+        }
+        if args.get(1).map(String::as_str) == Some("--audio") {
+            let op = args.get(2).map(String::as_str).unwrap_or("list");
+            let target = args.get(3).map(String::as_str);
+            let pct = args.get(4).and_then(|s| s.parse::<u8>().ok());
+            if let Err(err) = tools::run_audio_command(op, target, pct) {
+                println!("{}", serde_json::json!({ "ok": false, "error": err }));
+                std::process::exit(1);
+            }
+            return;
+        }
+        if args.get(1).map(String::as_str) == Some("--keep-awake") {
+            let display_may_sleep = args.get(2).map(String::as_str) == Some("display-sleep");
+            if let Err(err) = tools::run_keep_awake(display_may_sleep) {
+                eprintln!("{err}");
+                std::process::exit(1);
+            }
+            return;
+        }
+        if args.get(1).map(String::as_str) == Some("--watch") {
+            if let (Some(pid_s), Some(exe)) = (args.get(2), args.get(3)) {
+                if let Ok(pid) = pid_s.parse::<u32>() {
+                    tools::run_watchdog(pid, exe);
+                }
+            }
             return;
         }
 
@@ -128,9 +163,15 @@ fn main() {
                 } else {
                     false
                 };
+                let osk_active = if req.key_guard {
+                    apps::is_onscreen_keyboard_active()
+                } else {
+                    false
+                };
                 reply_ok!(protocol::GuardResponse {
                     holding_modifier,
                     released,
+                    osk_active,
                 });
                 continue;
             }

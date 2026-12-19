@@ -230,6 +230,24 @@ function local(input, language, platform = process.platform, frontApp = null) {
     )
   )
     return { action: "attach_file" };
+  if (
+    /^(?:clean(?: this| the| my)? (?:link|url)|strip tracking|link clean(?: kar do| karo)?|url clean(?: karo)?)$/.test(
+      text,
+    )
+  )
+    return { action: "clean_url" };
+  if (
+    /^(?:keep(?: my| the)? (?:pc|computer|screen|display) awake|stay awake|don't sleep|pc ko jagaye rakho)$/.test(
+      text,
+    )
+  )
+    return { action: "keep_awake", enabled: true };
+  if (
+    /^(?:stop keeping awake|allow sleep|let(?: my| the)? (?:pc|computer|screen) sleep|sleep allow karo)$/.test(
+      text,
+    )
+  )
+    return { action: "keep_awake", enabled: false };
   if (platform !== "linux") {
     const windowStep = windows.windowCommand(text);
     if (windowStep) return windowStep;
@@ -260,6 +278,30 @@ function local(input, language, platform = process.platform, frontApp = null) {
   }
   const step = shortcut(text, platform, frontApp);
   if (step) return step;
+  if (platform === "win32") {
+    const muteApp = /^(mute|unmute) (?:the )?([a-z][a-z0-9 ]{0,24})$/.exec(text) ||
+      /^([a-z][a-z0-9 ]{0,24}) (?:ko )?(mute|unmute)(?: kar do| kar de| karo)?$/.exec(text);
+    if (muteApp) {
+      const isPrefix = muteApp[1] === "mute" || muteApp[1] === "unmute";
+      const op = isPrefix ? muteApp[1] : muteApp[2];
+      const rawTarget = (isPrefix ? muteApp[2] : muteApp[1]).trim();
+      const target = appName(rawTarget);
+      if (
+        target &&
+        !["mic", "microphone", "rose", "sound", "audio", "tab", "video", "player"].includes(target)
+      )
+        return { action: "app_audio", op, text: target };
+    }
+    const volApp =
+      /^(?:set )?([a-z][a-z0-9 ]{0,24}) volume (?:to )?(\d{1,3})\s*%?$/.exec(text) ||
+      /^set volume of ([a-z][a-z0-9 ]{0,24}) (?:to )?(\d{1,3})\s*%?$/.exec(text);
+    if (volApp) {
+      const target = appName(volApp[1].trim());
+      const value = Math.max(0, Math.min(100, Number(volApp[2])));
+      if (target && Number.isInteger(value))
+        return { action: "app_audio", op: "volume", text: target, value };
+    }
+  }
   // Keep punctuation keys (press primary+.) intact and accept key aliases.
   // Normalize and validate each candidate in order: the raw text, then
   // prefixes stripped with the literal period kept, then the spoken form.
@@ -491,6 +533,30 @@ function validate(steps) {
           ))
       )
         throw Error("Invalid tile URL");
+      continue;
+    }
+    if (s?.action === "clean_url") {
+      if (steps.length > 1) throw Error("Clean link runs on its own.");
+      continue;
+    }
+    if (s?.action === "keep_awake") {
+      if (steps.length > 1 || typeof s.enabled !== "boolean")
+        throw Error("Invalid keep_awake action.");
+      continue;
+    }
+    if (s?.action === "app_audio") {
+      if (
+        steps.length > 1 ||
+        !["mute", "unmute", "volume"].includes(s.op) ||
+        typeof s.text !== "string" ||
+        !s.text.trim()
+      )
+        throw Error("Invalid app_audio action.");
+      if (
+        s.op === "volume" &&
+        (!Number.isInteger(s.value) || s.value < 0 || s.value > 100)
+      )
+        throw Error("Volume must be 0–100.");
       continue;
     }
     if (!s || !actions.includes(s.action)) throw Error("Unsupported action");

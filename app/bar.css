@@ -3,8 +3,35 @@
   border-radius: var(--radius-sheet);
   margin: 0 auto;
   overflow: hidden;
-  transition: width var(--motion-move) var(--ease-out);
+  transition: width var(--motion-move) var(--ease-out),
+    height var(--motion-move) var(--ease-out),
+    border-radius var(--motion-move) var(--ease-out),
+    opacity var(--motion-move) var(--ease-out);
   width: 240px;
+}
+#bar.docked {
+  border-radius: 0 0 10px 10px;
+  cursor: pointer;
+  height: 10px;
+  opacity: 0.72;
+  width: 176px;
+}
+#bar.docked:hover {
+  opacity: 1;
+}
+#bar.docked #command,
+#bar.docked #sheet,
+#bar.docked #settings {
+  display: none;
+}
+#bar.docked::after {
+  background: linear-gradient(90deg, rgba(255, 92, 122, 0.35), rgba(255, 92, 122, 0.9), rgba(255, 92, 122, 0.35));
+  border-radius: 99px;
+  content: "";
+  display: block;
+  height: 3px;
+  margin: 3px auto 0;
+  width: 48px;
 }
 #command {
   align-items: center;

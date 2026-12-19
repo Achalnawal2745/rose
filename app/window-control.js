@@ -23,12 +23,19 @@ const operations = [
   "minimize_window",
   "maximize_window",
   "restore_window",
+  "pin_window",
+  "unpin_window",
   "snap_left",
   "snap_right",
   "snap_top_left",
   "snap_top_right",
   "snap_bottom_left",
   "snap_bottom_right",
+  "snap_left_third",
+  "snap_center_third",
+  "snap_right_third",
+  "snap_left_two_thirds",
+  "snap_right_two_thirds",
 ];
 // Windows 11 UWP apps run inside ApplicationFrameHost.exe; identify them by title.
 const titled = {
@@ -72,8 +79,22 @@ function windowCommand(input) {
       /^(close|minimi[sz]e|maximi[sz]e|restore|snap|move|put|place) (?:the )?(?:(?:file|windows) explorer|explorer|this pc|my computer|downloads|documents|pictures|videos)(?= |$)/,
       "$1 files",
     );
+  const pin =
+    /^(pin|unpin|keep) (?:the )?([a-z]+)(?: window)?(?: (?:on top|always on top|above))?(?: (?:ko )?(?:upar pin|pin)(?: kar do| kar de| karo)?)?$/.exec(
+      s,
+    ) ||
+    /^([a-z]+) (?:ko )?(?:upar )?(pin|unpin)(?: kar do| kar de| karo)?$/.exec(s);
+  if (pin) {
+    const verb = pin[1] === "unpin" || pin[2] === "unpin" ? "unpin_window" : "pin_window";
+    const target = ["pin", "unpin", "keep"].includes(pin[1]) ? pin[2] : pin[1];
+    if (Object.hasOwn(apps, target)) return { action: verb, text: target };
+  }
   const en =
     /^(close|minimi[sz]e|maximi[sz]e|restore) (?:the )?([a-z]+)(?: window)?$/.exec(
+      s,
+    );
+  const third =
+    /^(?:snap |move |put |place )?([a-z]+) (?:ko |ki window ko )?(?:to |on |in |into |at )?(?:the )?(left two thirds|right two thirds|left third|center third|centre third|middle third|right third)(?: mein| me| par| pe)?(?: laga do| laga de| kar do| rakho| rakh do)?(?: screen ke)?$/.exec(
       s,
     );
   const side =
@@ -84,10 +105,16 @@ function windowCommand(input) {
     /^([a-z]+) (?:ko |को )?(band|close|minimi[sz]e|maximi[sz]e|restore|बंद)(?: kar do| kar de| karo| कर दो| कर दे| करो)?$/.exec(
       s,
     );
-  const app = en?.[2] || side?.[1] || hi?.[1];
+  const app = en?.[2] || third?.[1] || side?.[1] || hi?.[1];
   if (!Object.hasOwn(apps, app)) return;
   let action;
-  if (side) {
+  if (third) {
+    action =
+      "snap_" +
+      third[2]
+        .replace(/centre|middle/, "center")
+        .replace(/\s+/g, "_");
+  } else if (side) {
     const rawPlace = side[2].replace(/[\s-]+/g, " ");
     const vMatch = /\b(top|upper|bottom|lower)\b/.exec(rawPlace);
     const hMatch = /\b(left|right)\b/.exec(rawPlace);
@@ -120,6 +147,16 @@ function placement(op, box) {
       width: box.width - half,
       height: box.height - halfH,
     };
+  const third = Math.floor(box.width / 3);
+  const twoThirds = Math.floor((box.width * 2) / 3);
+  if (op === "snap_left_third") return { ...box, width: third };
+  if (op === "snap_center_third")
+    return { ...box, x: box.x + third, width: twoThirds - third };
+  if (op === "snap_right_third")
+    return { ...box, x: box.x + twoThirds, width: box.width - twoThirds };
+  if (op === "snap_left_two_thirds") return { ...box, width: twoThirds };
+  if (op === "snap_right_two_thirds")
+    return { ...box, x: box.x + third, width: box.width - third };
   return { ...box };
 }
 // The list is in z-order, top first. With several windows of the app, use the
@@ -151,6 +188,9 @@ function windowsBackend() {
   );
   const place = user.func(
     "int SetWindowPos(void *, void *, int, int, int, int, uint32_t)",
+  );
+  const pinPos = user.func(
+    "int SetWindowPos(void *, intptr_t, int, int, int, int, uint32_t)",
   );
   const readRect = (fn, hwnd, arg) => {
     const buf = Buffer.alloc(16);
@@ -284,6 +324,14 @@ function windowsBackend() {
           "Window " + { 6: "minimized", 3: "maximized", 9: "restored" }[cmd]
         );
       }
+      if (op === "pin_window" || op === "unpin_window") {
+        const topmost = op === "pin_window" ? -1 : -2;
+        if (!pinPos(h, topmost, 0, 0, 0, 0, 0x0013))
+          throw Error("Windows blocked pinning this window.");
+        return op === "pin_window"
+          ? "Window pinned on top"
+          : "Window unpinned";
+      }
       if (iconic(h) || zoomed(h)) {
         show(h, 9);
         await wait(260);
@@ -325,6 +373,11 @@ function windowsBackend() {
           snap_top_right: "Window in the top right",
           snap_bottom_left: "Window in the bottom left",
           snap_bottom_right: "Window in the bottom right",
+          snap_left_third: "Window in the left third",
+          snap_center_third: "Window in the center third",
+          snap_right_third: "Window in the right third",
+          snap_left_two_thirds: "Window in the left two thirds",
+          snap_right_two_thirds: "Window in the right two thirds",
         }[op] || "Window moved"
       );
     };

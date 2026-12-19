@@ -99,7 +99,8 @@ function paint(d) {
   $("routine").disabled = !!d.active;
   $("spaceCard").hidden = !d.spaceSupported;
   $("desktopCard").hidden = d.provider === "minicpm";
-  for (const id of ["spaceShortcuts", "shareDesktop"]) {
+  for (const id of ["spaceShortcuts", "shareDesktop", "topBar"]) {
+    if (!$(id)) continue;
     $(id).disabled = !!d.active;
     $(id).checked = !!d[id];
   }
@@ -353,10 +354,10 @@ $("mode").onchange = () => {
 $("sound").onchange = () => action("sound", $("sound").checked);
 mode();
 $("speak").onchange = () => action("speak", $("speak").checked);
-for (const id of ["spaceShortcuts", "shareDesktop"])
-  $(id).onchange = async () => {
+for (const id of ["spaceShortcuts", "shareDesktop", "topBar"])
+  $(id)?.addEventListener("change", async () => {
     if (!(await action(id, $(id).checked))) $(id).checked = !!current[id];
-  };
+  });
 $("liveReplies").onchange = () =>
   action("liveReplies", $("liveReplies").checked);
 $("copy").onclick = async () => {

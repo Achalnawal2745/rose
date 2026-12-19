@@ -641,9 +641,54 @@ async function bgText(text, privateApp = lockConfig.privateApp) {
   return res === true;
 }
 
-async function humanHoldingModifier() {
+async function guardStatus() {
   const res = await runNativeCommand({ key_guard: true }, 600);
-  return res?.holding_modifier === true;
+  return {
+    holdingModifier: res?.holding_modifier === true,
+    oskActive: res?.osk_active === true,
+  };
+}
+
+async function humanHoldingModifier() {
+  return (await guardStatus()).holdingModifier;
+}
+
+function runAppAudio({ op, text, value }) {
+  const bin = nativeHelperPath();
+  if (!bin) throw Error("Per-app volume control requires rose-win.exe.");
+  const args = ["--audio", op, text];
+  if (op === "volume" && value !== undefined) args.push(String(value));
+  try {
+    const out = require("node:child_process").execFileSync(bin, args, {
+      encoding: "utf8",
+      timeout: 3000,
+      windowsHide: true,
+    });
+    const parsed = JSON.parse(String(out || "{}"));
+    if (!parsed?.ok) throw Error(parsed?.error || "Could not adjust app audio.");
+    if (op === "mute") return `Muted ${parsed.app}`;
+    if (op === "unmute") return `Unmuted ${parsed.app}`;
+    return `Set ${parsed.app} volume to ${parsed.volume}%`;
+  } catch (err) {
+    try {
+      const msg = JSON.parse(String(err?.stdout || "{}")).error;
+      if (msg) throw Error(msg);
+    } catch {}
+    throw Error(err?.message || "Could not adjust app audio.");
+  }
+}
+
+function startWatchdog() {
+  const bin = nativeHelperPath();
+  if (!bin || process.argv.includes("--restarted")) return;
+  try {
+    const child = spawn(
+      bin,
+      ["--watch", String(process.pid), process.execPath],
+      { detached: true, stdio: "ignore", windowsHide: true },
+    );
+    child.unref();
+  } catch {}
 }
 
 async function releaseHeldKeys() {
@@ -956,8 +1001,11 @@ module.exports = {
   setFocusedValue,
   bgClick,
   bgText,
+  guardStatus,
   humanHoldingModifier,
   releaseHeldKeys,
+  runAppAudio,
+  startWatchdog,
   stopCapture,
   ...createAdapter(),
 };

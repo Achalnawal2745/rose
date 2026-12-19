@@ -1,5 +1,27 @@
 // The bar at rest. It only grows when there is something to show.
 const compact = { width: 240, height: 42 };
+const dockedLip = { width: 176, height: 10 };
+
+function dockStrip(area, size = dockedLip) {
+  const width = Math.min(area.width, Math.max(80, size.width));
+  const height = Math.max(4, Math.min(24, size.height));
+  return {
+    x: Math.round(area.x + (area.width - width) / 2),
+    y: area.y,
+    width,
+    height,
+  };
+}
+
+function nearTopCenter(point, strip, marginX = 24, marginY = 8) {
+  if (!point || !strip) return false;
+  return (
+    point.x >= strip.x - marginX &&
+    point.x <= strip.x + strip.width + marginX &&
+    point.y >= strip.y &&
+    point.y <= strip.y + strip.height + marginY
+  );
+}
 
 // Keep the bar's top center as its anchor. A panel that grows near a
 // display edge may have to shift, but closing it should undo that shift.
@@ -56,4 +78,4 @@ class BarBounds {
 // land where they should.
 const onlyRoom = (metrics) =>
   !!metrics?.length && metrics.every((metric) => metric === "workArea");
-module.exports = { compact, BarBounds, onlyRoom };
+module.exports = { compact, dockedLip, dockStrip, nearTopCenter, BarBounds, onlyRoom };

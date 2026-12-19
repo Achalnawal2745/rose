@@ -1,6 +1,6 @@
-const { spawn } = require("node:child_process");
+const { spawn, execFileSync } = require("node:child_process");
 const { once } = require("node:events");
-const { statSync, realpathSync, readdirSync } = require("node:fs");
+const { statSync, realpathSync, readdirSync, existsSync } = require("node:fs");
 const { win32: path } = require("node:path");
 
 const office = (exe) => [
@@ -100,13 +100,47 @@ function discoverStartMenuApps({
 }
 
 let cachedStartApps;
+let cachedShellApps;
+function discoverShellApps({ helper, exec = execFileSync } = {}) {
+  const bin = helper ?? (process.platform === "win32" && (() => {
+    const file = path.join(__dirname, "..", "assets", "win", "rose-win.exe");
+    const unpacked = file.replace(/app\.asar(?=[\\/])/i, "app.asar.unpacked");
+    return existsSync(unpacked) ? unpacked : existsSync(file) ? file : null;
+  })());
+  const map = new Map();
+  if (!bin) return map;
+  try {
+    const raw = exec(bin, ["--list-apps"], {
+      encoding: "utf8",
+      timeout: 3000,
+      windowsHide: true,
+    });
+    const list = JSON.parse(String(raw || "[]"));
+    if (!Array.isArray(list)) return map;
+    for (const item of list) {
+      const key = cleanShortcutName(item?.name);
+      if (key && typeof item.id === "string" && item.id && !map.has(key)) {
+        map.set(key, item.id);
+      }
+    }
+  } catch {}
+  return map;
+}
 function startMenuApps(opts) {
   if (opts) return discoverStartMenuApps(opts);
   if (process.platform !== "win32") return new Map();
   return (cachedStartApps ??= discoverStartMenuApps());
 }
+function shellApps(opts) {
+  if (opts) return discoverShellApps(opts);
+  if (process.platform !== "win32") return new Map();
+  return (cachedShellApps ??= discoverShellApps());
+}
 function hasStartApp(name, opts) {
-  return typeof name === "string" && startMenuApps(opts).has(name);
+  return (
+    typeof name === "string" &&
+    (startMenuApps(opts).has(name) || (!opts && shellApps().has(name)))
+  );
 }
 
 let getPackages;
@@ -162,9 +196,15 @@ async function openWindowsApp(
     }
   } else {
     const lnk = (startApps || startMenuApps({ env, exists })).get(name);
-    if (!lnk || !lnk.toLowerCase().endsWith(".lnk")) throw Error("Unsupported app");
-    add(env.SystemRoot, "explorer.exe");
-    args.push(lnk);
+    if (lnk && lnk.toLowerCase().endsWith(".lnk")) {
+      add(env.SystemRoot, "explorer.exe");
+      args.push(lnk);
+    } else {
+      const aumid = !startApps ? shellApps().get(name) : null;
+      if (!aumid) throw Error("Unsupported app");
+      add(env.SystemRoot, "explorer.exe");
+      args.push("shell:AppsFolder\\" + aumid);
+    }
   }
 
   const file = candidates.find(exists);
@@ -186,10 +226,18 @@ async function openWindowsApp(
   }
 }
 
+const KEYBOARD_EXES = new Set(["osk.exe", "tabtip.exe", "textinputhost.exe"]);
+function isOnScreenKeyboardExe(exe) {
+  const base = String(exe || "").split(/[\\/]/).pop().toLowerCase();
+  return KEYBOARD_EXES.has(base);
+}
+
 module.exports = {
   windowsApps,
   openWindowsApp,
   discoverStartMenuApps,
+  discoverShellApps,
   hasStartApp,
   cleanShortcutName,
+  isOnScreenKeyboardExe,
 };

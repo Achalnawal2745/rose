@@ -79,6 +79,7 @@ pub struct CaptureResponse {
 pub struct GuardResponse {
     pub holding_modifier: bool,
     pub released: bool,
+    pub osk_active: bool,
 }
 
 #[derive(Debug, Serialize)]

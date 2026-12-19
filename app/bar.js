@@ -36,6 +36,7 @@ let size = { width: 240, height: 42 },
   shrink;
 const measure = document.createElement("canvas").getContext("2d");
 function wantedWidth() {
+  if (panel.classList.contains("docked")) return 176;
   if (!$("sheet").hidden || !$("settings").hidden) return 352;
   if (mode === "idle" && (!hint || input.value))
     return over || input.value ? 320 : 240;
@@ -57,6 +58,12 @@ function resize(width, height) {
   sky.send("resize", width, height);
 }
 function fit() {
+  if (panel.classList.contains("docked")) {
+    panel.style.width = "176px";
+    clearTimeout(shrink);
+    resize(176, 10);
+    return;
+  }
   const width = wantedWidth();
   panel.style.width = width + "px";
   const height = panel.offsetHeight;
@@ -595,9 +602,22 @@ function record(seconds) {
 sky.on("ui", async (name, data) => {
   switch (name) {
     case "prepare":
+      panel.classList.remove("docked");
       closeSettings();
       closeSheet();
       input.focus();
+      break;
+    case "dock":
+      if (data) {
+        panel.classList.add("docked");
+        closeSettings();
+        closeSheet();
+        clearTimeout(shrink);
+        resize(176, 10);
+      } else {
+        panel.classList.remove("docked");
+        fit();
+      }
       break;
     case "prefs":
       applyPrefs(data);

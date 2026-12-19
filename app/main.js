@@ -14,6 +14,7 @@ const {
   ClipboardItem,
   nativeImage,
   shell,
+  powerSaveBlocker,
 } = require("electron");
 // The request must survive failed session detection. Exit before registering
 // provider handlers or loading saved auto-listen preferences on any fallback.
@@ -47,7 +48,12 @@ const {
   validate,
   local,
 } = require("./commands");
-const { windowsApps, openWindowsApp, hasStartApp } = require("./windows-apps");
+const {
+  windowsApps,
+  openWindowsApp,
+  hasStartApp,
+  isOnScreenKeyboardExe,
+} = require("./windows-apps");
 const { runTileCommand } = require("./tile");
 const Live = require("./realtime");
 const { Gemini } = require("./gemini");
@@ -127,7 +133,14 @@ const { Presence } = require("./presence");
 const { normalizeBaseUrl } = require("./gateway-url");
 const { Updates } = require("./updates");
 const { permissions, requestMicrophone, OldAccess } = require("./permissions");
-const { compact, BarBounds, onlyRoom } = require("./bar-bounds");
+const {
+  compact,
+  dockStrip,
+  nearTopCenter,
+  BarBounds,
+  onlyRoom,
+} = require("./bar-bounds");
+const { cleanUrl } = require("./url-clean");
 const {
   Visibility,
   everywhere,
@@ -1090,7 +1103,140 @@ handle("testAccess", async () => {
   return state;
 });
 const layout = new BarBounds();
+let barDocked = false;
+let barHoverOpen = false;
+let topEdgeTimer = null;
+let hoverAwaySince = 0;
+let blurDockTimer = null;
+let keepAwakeChild = null;
+let keepAwakeBlockerId = null;
+
+function useTopEdge() {
+  return !waylandOnly && process.platform === "win32" && config.topBar !== false;
+}
+function clearTopEdgeWatch() {
+  clearInterval(topEdgeTimer);
+  topEdgeTimer = null;
+  clearTimeout(blurDockTimer);
+  blurDockTimer = null;
+  hoverAwaySince = 0;
+}
+function ensureTopEdgeWatch() {
+  if (topEdgeTimer || !useTopEdge()) return;
+  topEdgeTimer = setInterval(() => {
+    if (!bar || bar.isDestroyed() || !useTopEdge()) return clearTopEdgeWatch();
+    if (setup?.active || busy || voice || reviewing()) return;
+    const area = primary().workArea;
+    const strip = dockStrip(area);
+    const pt = screen.getCursorScreenPoint();
+    if (barDocked) {
+      if (nearTopCenter(pt, strip, 18, 6)) expandFromTopEdge({ focus: false });
+      return;
+    }
+    if (!barHoverOpen) return clearTopEdgeWatch();
+    if (bar.isFocused()) {
+      barHoverOpen = false;
+      return clearTopEdgeWatch();
+    }
+    const b = bar.getBounds();
+    const inside =
+      (pt.x >= b.x - 16 &&
+        pt.x <= b.x + b.width + 16 &&
+        pt.y >= area.y &&
+        pt.y <= b.y + b.height + 16) ||
+      nearTopCenter(pt, strip, 18, 6);
+    if (inside) {
+      hoverAwaySince = 0;
+    } else if (!hoverAwaySince) {
+      hoverAwaySince = Date.now();
+    } else if (Date.now() - hoverAwaySince >= 420) {
+      dockTopBar();
+    }
+  }, 70);
+  topEdgeTimer.unref?.();
+}
+function dockTopBar() {
+  if (!bar || bar.isDestroyed()) return;
+  if (!useTopEdge() || setup?.active || busy || voice || reviewing()) return;
+  barDocked = true;
+  barHoverOpen = false;
+  hoverAwaySince = 0;
+  clearTimeout(blurDockTimer);
+  blurDockTimer = null;
+  ui("dock", true);
+  bar.setBounds(dockStrip(primary().workArea));
+  bar.showInactive();
+  ensureTopEdgeWatch();
+}
+function expandFromTopEdge({ focus = false } = {}) {
+  if (!bar || bar.isDestroyed()) return;
+  barDocked = false;
+  barHoverOpen = !focus;
+  hoverAwaySince = 0;
+  clearTimeout(blurDockTimer);
+  blurDockTimer = null;
+  ui("dock", false);
+  bar.setBounds(layout.place(primary().workArea, null, compact));
+  if (focus) {
+    clearTopEdgeWatch();
+    bar.show();
+    bar.focus();
+    ui("focus");
+  } else {
+    bar.showInactive();
+    ensureTopEdgeWatch();
+  }
+}
+function tuckBar() {
+  if (!bar || bar.isDestroyed()) return;
+  if (useTopEdge() && !setup?.active) return dockTopBar();
+  barDocked = false;
+  barHoverOpen = false;
+  clearTopEdgeWatch();
+  bar.hide();
+}
+function stopKeepAwake() {
+  if (keepAwakeChild) {
+    try {
+      keepAwakeChild.stdin?.write("stop\n");
+      keepAwakeChild.kill();
+    } catch {}
+    keepAwakeChild = null;
+  }
+  if (keepAwakeBlockerId !== null) {
+    try {
+      if (powerSaveBlocker.isStarted(keepAwakeBlockerId))
+        powerSaveBlocker.stop(keepAwakeBlockerId);
+    } catch {}
+    keepAwakeBlockerId = null;
+  }
+}
+function setKeepAwake(enabled) {
+  if (!enabled) {
+    stopKeepAwake();
+    return "Sleep allowed again";
+  }
+  const bin =
+    process.platform === "win32" && windowsControls.nativeHelperPath?.();
+  if (bin && !keepAwakeChild) {
+    try {
+      const child = require("node:child_process").spawn(bin, ["--keep-awake"], {
+        windowsHide: true,
+        stdio: ["pipe", "ignore", "ignore"],
+      });
+      child.once("exit", () => {
+        if (keepAwakeChild === child) keepAwakeChild = null;
+      });
+      keepAwakeChild = child;
+    } catch {}
+  }
+  if (keepAwakeBlockerId === null) {
+    keepAwakeBlockerId = powerSaveBlocker.start("prevent-display-sleep");
+  }
+  return "Keeping your PC and display awake";
+}
 function position(size) {
+  if (barDocked) return;
   const bounds = bar.getBounds();
   const next = layout.fit(screen, bounds, size);
   if (Object.keys(next).some((key) => next[key] !== bounds[key]))
@@ -1156,8 +1302,16 @@ function choose(id) {
 // the way, or opening it for something else, doesn't.
 async function show({ listen = true } = {}) {
   if (!bar || bar.isDestroyed()) return;
+  const wasDocked = barDocked;
+  barDocked = false;
+  barHoverOpen = false;
+  clearTopEdgeWatch();
+  ui("dock", false);
   const opened =
-    listen && !bar.isVisible() && !visibility?.parked && !setup?.active;
+    listen &&
+    (wasDocked || !bar.isVisible()) &&
+    !visibility?.parked &&
+    !setup?.active;
   if (visibility) visibility.parked = false;
   if (!bar.isFocused()) {
     if (waylandOnly) {
@@ -1168,6 +1322,7 @@ async function show({ listen = true } = {}) {
       previous = target;
     } else previous = driver.active?.();
   }
+  if (wasDocked) bar.setBounds(layout.place(primary().workArea, null, compact));
   bar.show();
   bar.focus();
   guard.access.warm?.();
@@ -1259,7 +1414,7 @@ function watchEscape() {
       const now = Date.now();
       if (now - escapeTime < 1000) {
         stop();
-        bar.hide();
+        tuckBar();
       } else {
         stop();
         watchEscape();
@@ -1666,6 +1821,9 @@ function doing({ action, text }) {
   if (operations.includes(action))
     return action.replace(/_/g, " ") + " · " + text;
   if (action === "tile_windows") return "Tiling windows";
+  if (action === "clean_url") return "Cleaning copied link";
+  if (action === "keep_awake") return "Updating power state";
+  if (action === "app_audio") return "Adjusting app audio";
   if (action === "gmail_compose") return "Opening Gmail";
   if (action === "select_file") return "Selecting file";
   if (action === "save_screenshot") return "Saving screenshot";
@@ -1771,6 +1929,28 @@ async function act(steps, localOnly = false, expectedWindow) {
   if (activeTurn) activeTurn.actions.push(summary);
   validate(steps);
   if (steps[0]?.action === "calculate") return calculate(steps[0]);
+  if (steps[0]?.action === "clean_url") {
+    const res = cleanUrl(clipboard.readText());
+    if (res.changed) clipboard.writeText(res.url);
+    const msg = res.changed
+      ? `Cleaned link (removed ${res.removed} tracker${res.removed === 1 ? "" : "s"}) and copied to clipboard.`
+      : "Clipboard link is already clean.";
+    rememberAction(msg);
+    hub?.notify("done", msg);
+    return msg;
+  }
+  if (steps[0]?.action === "keep_awake") {
+    const msg = setKeepAwake(steps[0].enabled);
+    rememberAction(msg);
+    hub?.notify("done", msg);
+    return msg;
+  }
+  if (steps[0]?.action === "app_audio") {
+    const msg = windowsControls.runAppAudio(steps[0]);
+    rememberAction(msg);
+    hub?.notify("done", msg);
+    return msg;
+  }
   if (!steps.every((s) => ["label", "line", "box", "wait"].includes(s.action)))
     acted = true;
   return runBatch(steps, localOnly, undefined, expectedWindow);
@@ -1844,7 +2024,14 @@ async function execute(
     const current = await cursor();
     if (reviewed && !ownPointer) last = current;
     if (token !== epoch) throw Error("Cancelled");
-    if (tookMouse(last, current) || bar.isFocused() || driver.typing())
+    const osk =
+      process.platform === "win32" &&
+      isOnScreenKeyboardExe(frontApp()?.id || "");
+    if (
+      tookMouse(last, current) ||
+      bar.isFocused() ||
+      (!osk && driver.typing())
+    )
       throw Error("Paused · You took control");
     return current;
   };
@@ -2818,7 +3005,7 @@ ipcMain.on("quit", (event) => {
 ipcMain.on("hide", (event) => {
   if (!ours(event)) return;
   stop();
-  if (!bar.isDestroyed()) bar.hide();
+  tuckBar();
 });
 // Only the bar's microphone speaks to the AI.
 ipcMain.on("audio", (event, bytes) => {
@@ -3391,6 +3578,8 @@ function windowFor(file, options) {
 }
 function cleanup() {
   stopSpaceWatch?.();
+  clearTopEdgeWatch();
+  stopKeepAwake();
   dropChain();
   numbers.clear();
   guard.reset();
@@ -3504,7 +3693,28 @@ else
       bar.on("blur", () => {
         previous = undefined;
       });
-    bar.on("focus", barFocused);
+    bar.on("focus", () => {
+      barHoverOpen = false;
+      clearTopEdgeWatch();
+      barFocused();
+    });
+    bar.on("blur", () => {
+      if (!useTopEdge() || busy || voice || reviewing() || setup?.active) return;
+      clearTimeout(blurDockTimer);
+      blurDockTimer = setTimeout(() => {
+        if (
+          bar &&
+          !bar.isDestroyed() &&
+          useTopEdge() &&
+          !bar.isFocused() &&
+          !busy &&
+          !voice &&
+          !reviewing() &&
+          !setup?.active
+        )
+          dockTopBar();
+      }, 220);
+    });
     bar.webContents.on("before-input-event", (_, input) => barTyped(input));
     bar.setBounds(layout.place(primary().workArea, null));
     if (process.platform === "win32")
@@ -3525,7 +3735,7 @@ else
           shortcuts.match(text, config.language, frontApp())?.action === "scroll",
         stopListening: () => {
           ui("reset");
-          bar.hide();
+          tuckBar();
         },
         showBar: show,
         remember,
@@ -3533,9 +3743,9 @@ else
     }
     const toggle = () => {
       if (!bar.isVisible() && setup?.pressed()) return;
-      if (bar.isVisible() && bar.isFocused()) {
+      if (!barDocked && bar.isVisible() && bar.isFocused()) {
         stop();
-        bar.hide();
+        tuckBar();
       } else {
         open();
       }
@@ -3595,7 +3805,7 @@ else
     app.on("second-instance", (_, argv, _cwd, data) => {
       if (argv.includes("--stop")) {
         stop();
-        if (!bar.isDestroyed()) bar.hide();
+        tuckBar();
       } else if (argv.includes("--settings") && !waylandOnly)
         choose("settings");
       else if (
@@ -3620,6 +3830,8 @@ else
     // A login launch waits in the tray; the shortcut and tray menu still work.
     bar.once("ready-to-show", () => {
       barReady = true;
+      if (app.isPackaged && process.platform === "win32")
+        windowsControls.startWatchdog?.();
       if (startedAtLogin && waylandOnly) return;
       if (!waylandOnly) {
         hub = rose.start({
@@ -3628,6 +3840,17 @@ else
             if (op === "spaceShortcuts" && typeof value === "boolean") {
               write({ ...config, spaceShortcuts: value });
               updateSpaceWatch();
+            }
+            if (op === "topBar" && typeof value === "boolean") {
+              write({ ...config, topBar: value });
+              if (value) dockTopBar();
+              else {
+                barDocked = false;
+                barHoverOpen = false;
+                clearTopEdgeWatch();
+                ui("dock", false);
+                if (!bar.isFocused() && !busy && !voice) bar.hide();
+              }
             }
             if (op === "shareDesktop" && typeof value === "boolean") {
               journal.clear();
@@ -3678,6 +3901,7 @@ else
             active: !!(busy || voice || reviewing()),
             voice: !!voice,
             muted: !!muted,
+            topBar: config.topBar !== false,
             spaceShortcuts: !!config.spaceShortcuts,
             spaceSupported: !!driver.spaceKey,
             shareDesktop: !!config.shareDesktop,
@@ -3739,6 +3963,8 @@ else
           },
         });
         scheduleUpdates();
+        if (useTopEdge() && !startedAtLogin && config.onboarded)
+          dockTopBar();
         return;
       }
       if (!waylandOnly && !config.onboarded)
