@@ -46,6 +46,7 @@ const titled = {
   teams: /teams/i,
 };
 function matchesWindow({ exe, cls, title }, app) {
+  if (cls === "Windows.UI.Core.CoreWindow") return false;
   if (app === "files" && cls !== "CabinetWClass") return false;
   if (["chrome", "edge", "brave"].includes(app) && cls !== "Chrome_WidgetWin_1")
     return false;
@@ -217,8 +218,13 @@ function windowsBackend() {
     };
   };
   const identify = require("./controls/front").windows();
+  const cloakBuf = Buffer.alloc(4);
+  function isCloaked(hwnd) {
+    cloakBuf.writeUInt32LE(0, 0);
+    return dwmRect(hwnd, 14, cloakBuf, 4) === 0 && cloakBuf.readUInt32LE(0) !== 0;
+  }
   function matches(hwnd, app) {
-    if (!hwnd || !visible(hwnd) || next(hwnd, 4)) return false;
+    if (!hwnd || !visible(hwnd) || next(hwnd, 4) || isCloaked(hwnd)) return false;
     const buf = Buffer.alloc(512);
     const cls = buf.toString("utf16le", 0, 2 * name(hwnd, buf, 256));
     const exe = identify(hwnd)?.id;
@@ -309,16 +315,27 @@ function windowsBackend() {
         op
       ];
       if (cmd) {
+        if (cmd === 3 && iconic(h)) {
+          show(h, 9);
+          await wait(180);
+        }
         if (!show(h, cmd)) throw Error("Windows blocked the window change.");
-        await wait(280);
-        if (
-          !matches(h, app) ||
-          !(cmd === 6
-            ? iconic(h)
+        const accepted = (hwnd) =>
+          matches(hwnd, app) &&
+          (cmd === 6
+            ? iconic(hwnd)
             : cmd === 3
-              ? zoomed(h)
-              : !iconic(h) && !zoomed(h))
-        )
+              ? zoomed(hwnd)
+              : !iconic(hwnd) && !zoomed(hwnd));
+        let settled = false;
+        for (let i = 0; i < 6; i++) {
+          await wait(i === 0 ? 150 : 90);
+          if (accepted(h)) {
+            settled = true;
+            break;
+          }
+        }
+        if (!settled)
           throw Error("The app did not accept the requested window state.");
         return (
           "Window " + { 6: "minimized", 3: "maximized", 9: "restored" }[cmd]

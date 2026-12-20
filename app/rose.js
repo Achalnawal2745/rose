@@ -188,6 +188,7 @@ function start(adapter) {
     if (!windows) return Promise.reject(Error("Offline Whistle speech is for Windows."));
     whistleDownloading = true;
     whistlePercent = 0;
+    logger.info("whistle", "downloading offline speech model (19 MB)");
     notify("wake", "Setting up offline Hey Rose (19 MB)…");
     whistlePromise = downloadWhistle(whistleDir, {
       onProgress: ({ file, percent }) => {
@@ -196,10 +197,16 @@ function start(adapter) {
       },
     })
       .then(() => {
+        const prevEngine = speechEngine;
         whistleReady = true;
         speechEngine = "whistle";
         wakeError = "";
+        logger.info("whistle", "offline speech ready");
         notify("sync", "Offline speech ready (Whistle 19 MB)");
+        if (wakeMode && listener && prevEngine !== "whistle") {
+          disableWake();
+          enableWake(wakeMode === "live");
+        }
         return true;
       })
       .catch((err) => {
@@ -242,8 +249,15 @@ function start(adapter) {
     wakeError = "";
     if (windows) {
       whistleReady = await verifyWhistle(whistleDir).catch(() => false);
-      if (wakeMode !== desired) return;
-      speechEngine = whistleReady ? "whistle" : nativeHelperPath() ? "winrt" : "windows";
+      if (wakeMode !== desired || w.isDestroyed()) return;
+      if (!whistleReady && !attemptEngine && nativeHelperPath()) {
+        const downloaded = await ensureWhistle();
+        if (wakeMode !== desired || w.isDestroyed()) return;
+        if (!downloaded) attemptEngine = "windows";
+      }
+      speechEngine = whistleReady
+        ? "whistle"
+        : attemptEngine || (nativeHelperPath() ? "winrt" : "windows");
     }
     const { Listener } = require("./wake");
     const session = new Listener();
@@ -251,6 +265,7 @@ function start(adapter) {
       process.env;
     const target = speechSpawnArgs(false, attemptEngine);
     speechEngine = target.engine;
+    logger.info("wake", `starting mode=${desired} engine=${target.engine}`);
     const child = (listener = spawn(target.cmd, target.args, {
       env: { SystemRoot, APPDATA, LOCALAPPDATA, USERPROFILE, TEMP, PATH },
       windowsHide: true,
@@ -332,11 +347,13 @@ function start(adapter) {
           readySeen = true;
           wakeError = "";
           if (ev.engine) speechEngine = ev.engine;
+          logger.info("wake", `ready engine=${speechEngine}`);
           standby();
           return;
         }
         if (ev.type === "pause") {
           wakePaused = ev.reason || "paused";
+          logger.info("wake", `paused reason=${wakePaused}`);
           const labels = {
             muted: "Wake paused · Mic is muted",
             locked: "Wake paused · PC locked or away",
@@ -859,8 +876,6 @@ function start(adapter) {
       adapter.queueFollowUp?.(data)
     )
       return;
-    if (openingPage || lab || dictation || pending || adapter.state().active)
-      return "Stop the current task first.";
     if (op === "download-whistle") {
       if (!windows) return "Offline Whistle speech is for Windows.";
       ensureWhistle();
@@ -871,6 +886,8 @@ function start(adapter) {
         halt();
         return state();
       }
+      if (openingPage || lab || dictation || pending)
+        return "Stop the current task first.";
       const cloud = data === "live";
       if (cloud && !adapter.state().configured)
         return "Connect an AI provider first, or choose Local commands.";
@@ -882,6 +899,8 @@ function start(adapter) {
       enableWake(cloud);
       return state();
     }
+    if (openingPage || lab || dictation || pending || adapter.state().active)
+      return "Stop the current task first.";
     if (listener && op !== "bar") {
       if (!["stop", "send"].includes(op)) {
         disableWake();

@@ -283,6 +283,13 @@ test("UWP hosted Calculator matches window control and destroyed bar mail never 
     ),
     false,
   );
+  assert.equal(
+    matchesWindow(
+      { exe: "CalculatorApp.exe", cls: "Windows.UI.Core.CoreWindow", title: "Calculator" },
+      "calculator",
+    ),
+    false,
+  );
   let destroyed = false;
   let sent = 0;
   const send = mail({

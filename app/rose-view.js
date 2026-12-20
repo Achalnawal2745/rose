@@ -261,8 +261,11 @@ function paint(d) {
     $("detail").textContent = "Text: " + d.model + " · Voice: " + micModel;
   for (const b of all("[data-start]"))
     b.textContent = wake ? "Turn off Hey Rose" : "Enable “Hey Rose”";
+  if ($("mode") && (d.wakeMode === "local" || d.wakeMode === "live")) {
+    $("mode").value = d.wakeMode;
+  }
   if ($("downloadWhistle")) {
-    $("downloadWhistle").disabled = !!d.whistleDownloading || !!d.whistleReady || wake;
+    $("downloadWhistle").disabled = !!d.whistleDownloading || !!d.whistleReady;
     $("downloadWhistle").textContent = d.whistleDownloading
       ? `Downloading… ${d.whistlePercent || 0}%`
       : d.whistleReady

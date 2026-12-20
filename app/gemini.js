@@ -561,7 +561,20 @@ class Gemini {
             turn.builtin.action === "save_screenshot" &&
             first.action === "copy_region"
           ) &&
-          !(windowOp && ["click", "press", "move"].includes(first.action))
+          !(
+            windowOp &&
+            [
+              "click",
+              "press",
+              "move",
+              "open",
+              "focus",
+              "tile_windows",
+              ...windowOps.filter(
+                (op) => op !== "close_window" || turn.builtin.action === "close_window",
+              ),
+            ].includes(first.action)
+          )
         )
           throw Error("Action did not match the spoken command.");
         batches[0] = validate([turn.builtin]);
