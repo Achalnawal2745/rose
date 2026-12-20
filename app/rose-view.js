@@ -33,7 +33,9 @@ function toast(msg) {
 function mode() {
   const live = $("mode").value === "live";
   $("modeInfo").textContent = live
-    ? "Say “Hey Rose, open Chrome” for a shortcut. For AI, say “Hey Rose” and wait for Listening. Your provider can receive audio and primary screen images. Charges may apply."
+    ? current.direct
+      ? "Say “Hey Rose, open Chrome” for a shortcut. For AI, say “Hey Rose” and wait for Listening. Your provider can receive audio and primary screen images. Charges may apply."
+      : "Say “Hey Rose” then speak your command, or say “Hey Rose, <command>” in one breath to send it to your AI."
     : "Only the listed commands run. No cloud audio. After 30 seconds of silence, say Hey Rose again.";
 }
 function paintUpdate(d) {
@@ -173,7 +175,7 @@ function paint(d) {
   // With a live voice model, Hey Rose should start the AI by default.
   if (
     !modeChosen &&
-    d.direct &&
+    d.configured &&
     $("mode").value !== "live" &&
     d.wake === "off"
   ) {
@@ -217,7 +219,9 @@ function paint(d) {
               ? "Working…"
               : wake
                 ? "Say “Hey Rose”"
-                : "What can I do for you?";
+                : d.wakeError
+                  ? "Hey Rose could not start"
+                  : "What can I do for you?";
   $("hint").textContent = d.startingMic
     ? "Wait for Listening before speaking."
     : d.muted
@@ -228,19 +232,21 @@ function paint(d) {
             locked: "PC locked or away. Hey Rose resumes automatically when you return.",
             fullscreen: "Fullscreen app open. Hey Rose resumes when you leave fullscreen.",
           }[d.wakePaused] || "Hey Rose is paused automatically."
-        : lab
-          ? "Scripted offline session"
-          : d.voice
-            ? "Voice and screen sharing active"
-            : dictating
-              ? "Speak one English command."
-              : d.wake === "awake"
-                ? "Try “open calculator”, “open downloads”, or “scroll down”."
-                : wake
-                  ? d.wake === "armed"
-                    ? "Wake to start AI voice, or say “Hey Rose, <command>”."
-                    : "Follow up within 30 seconds without repeating Hey Rose."
-                  : "Type a command or use the microphone.";
+        : d.whistleDownloading
+          ? `Setting up offline Hey Rose (${d.whistlePercent || 0}%)…`
+          : lab
+            ? "Scripted offline session"
+            : d.voice
+              ? "Voice and screen sharing active"
+              : dictating
+                ? "Speak one English command."
+                : d.wake === "awake"
+                  ? "Try “open calculator”, “open downloads”, or “scroll down”."
+                  : wake
+                    ? d.wake === "armed"
+                      ? "Wake to start AI voice, or say “Hey Rose, <command>”."
+                      : "Follow up within 30 seconds without repeating Hey Rose."
+                    : d.wakeError || "Type a command or use the microphone.";
   $("wave").classList.toggle("active", !!(listening || d.active || lab));
   const micModel =
     d.provider === "chatgpt" &&
@@ -330,14 +336,14 @@ const dialog = document.querySelector("dialog");
 for (const b of all("[data-start]"))
   b.onclick = () => {
     if (current.wake !== "off") return action("stop");
-    if ($("mode").value === "live" && !current.direct) {
-      toast("Select a direct voice model first.");
+    if ($("mode").value === "live" && !current.configured) {
+      toast("Connect an AI provider first, or choose Local commands.");
       tab("models");
       return;
     }
     $("consent").textContent =
       $("mode").value === "live"
-        ? "Windows listens locally. Hey Rose followed by a listed shortcut runs it automatically. Nearby voices can trigger actions. Hey Rose alone starts sharing microphone audio and the primary display with your AI provider. Usage may cost money."
+        ? "Rose listens locally on this PC. Saying “Hey Rose” lets you speak a command to your AI, or opens live voice when supported."
         : "Your mic stays on locally until Stop. After “Hey Rose”, recognized app and navigation commands run automatically. Nearby voices can trigger actions. Say “go to sleep” for standby.";
     dialog.showModal();
   };

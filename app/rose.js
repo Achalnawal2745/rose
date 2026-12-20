@@ -122,9 +122,11 @@ function start(adapter) {
     // pauses the listener; it comes back when that session ends.
     wakeMode = null,
     wakePaused = "",
+    wakeError = "",
     whistleReady = windows && hasWhistleFiles(whistleDir),
     whistleDownloading = false,
     whistlePercent = 0,
+    whistlePromise = null,
     speechEngine = whistleReady ? "whistle" : "windows",
     idle,
     pending = false;
@@ -141,7 +143,9 @@ function start(adapter) {
     ...adapter.state(),
     theme: nativeTheme.themeSource,
     wake: wakeState,
+    wakeMode: wakeMode || false,
     wakePaused,
+    wakeError,
     whistleReady,
     whistleDownloading,
     whistlePercent,
@@ -151,9 +155,9 @@ function start(adapter) {
     windows,
     lab: windows && fs.existsSync(labPython),
   });
-  function speechSpawnArgs(dictateOnce) {
+  function speechSpawnArgs(dictateOnce, forceEngine = "") {
     const helper = windows ? nativeHelperPath() : null;
-    if (helper && whistleReady) {
+    if (forceEngine !== "windows" && helper && whistleReady) {
       return {
         cmd: helper,
         args: dictateOnce
@@ -163,7 +167,7 @@ function start(adapter) {
         stdio: ["pipe", "pipe", "pipe"],
       };
     }
-    if (helper) {
+    if (!forceEngine && helper) {
       return {
         cmd: helper,
         args: [dictateOnce ? "--dictate-winrt" : "--listen-winrt"],
@@ -178,6 +182,40 @@ function start(adapter) {
       engine: "windows",
       stdio: ["ignore", "pipe", "pipe"],
     };
+  }
+  function ensureWhistle() {
+    if (whistlePromise) return whistlePromise;
+    if (!windows) return Promise.reject(Error("Offline Whistle speech is for Windows."));
+    whistleDownloading = true;
+    whistlePercent = 0;
+    notify("wake", "Setting up offline Hey Rose (19 MB)…");
+    whistlePromise = downloadWhistle(whistleDir, {
+      onProgress: ({ file, percent }) => {
+        whistlePercent = percent;
+        notify("sync", `Downloading ${file} (${percent}%)`);
+      },
+    })
+      .then(() => {
+        whistleReady = true;
+        speechEngine = "whistle";
+        wakeError = "";
+        notify("sync", "Offline speech ready (Whistle 19 MB)");
+        return true;
+      })
+      .catch((err) => {
+        whistleReady = false;
+        const msg = err?.message || "Offline speech download failed.";
+        wakeError = msg;
+        logger.warn("whistle", msg);
+        notify("error", msg);
+        return false;
+      })
+      .finally(() => {
+        whistleDownloading = false;
+        whistlePromise = null;
+        notify("sync", "");
+      });
+    return whistlePromise;
   }
   let chimed = 0;
   function chime(kind = "on") {
@@ -197,18 +235,21 @@ function start(adapter) {
       listener = null;
     }
   }
-  async function enableWake(cloud) {
-    wakeMode = cloud ? "live" : "local";
+  async function enableWake(cloud, attemptEngine = "") {
+    const desired = cloud ? "live" : "local";
+    wakeMode = desired;
     wakePaused = "";
+    wakeError = "";
     if (windows) {
       whistleReady = await verifyWhistle(whistleDir).catch(() => false);
+      if (wakeMode !== desired) return;
       speechEngine = whistleReady ? "whistle" : nativeHelperPath() ? "winrt" : "windows";
     }
     const { Listener } = require("./wake");
     const session = new Listener();
     const { SystemRoot, APPDATA, LOCALAPPDATA, USERPROFILE, TEMP, PATH } =
       process.env;
-    const target = speechSpawnArgs(false);
+    const target = speechSpawnArgs(false, attemptEngine);
     speechEngine = target.engine;
     const child = (listener = spawn(target.cmd, target.args, {
       env: { SystemRoot, APPDATA, LOCALAPPDATA, USERPROFILE, TEMP, PATH },
@@ -223,11 +264,37 @@ function start(adapter) {
         : "Starting local speech recognition",
     );
     let wakeFailure = "";
-    const failed = () => {
-      if (listener === child) {
-        disableWake();
-        notify("error", speechErrorMessage(wakeFailure));
+    let readySeen = false;
+    const failed = async () => {
+      if (listener !== child) return;
+      disableWake();
+      const canFallback =
+        !readySeen &&
+        windows &&
+        wakeMode === desired &&
+        (!wakeFailure ||
+          ["PRIVACY_POLICY", "NO_RECOGNIZER", "COMPILE", "MISSING_WHISTLE"].includes(wakeFailure) ||
+          /0x80045509|privacy|topic|recognizer/i.test(wakeFailure));
+      if (canFallback && target.engine === "winrt") {
+        enableWake(cloud, "windows");
+        return;
       }
+      if (canFallback && !whistleReady && nativeHelperPath()) {
+        const downloaded = await ensureWhistle();
+        if (downloaded && wakeMode === desired && !w.isDestroyed()) {
+          enableWake(cloud);
+          return;
+        }
+        if (wakeMode === desired) {
+          wakeMode = null;
+          adapter.setWakePref?.(false);
+        }
+        return;
+      }
+      wakeMode = null;
+      adapter.setWakePref?.(false);
+      wakeError = speechErrorMessage(wakeFailure);
+      notify("error", wakeError);
     };
     child.stderr?.on("data", (buf) => {
       const msg = String(buf || "").trim();
@@ -262,6 +329,8 @@ function start(adapter) {
           );
         };
         if (ev.type === "ready") {
+          readySeen = true;
+          wakeError = "";
           if (ev.engine) speechEngine = ev.engine;
           standby();
           return;
@@ -293,7 +362,7 @@ function start(adapter) {
         }
         if (ev.type !== "heard") return;
         const rich = session.hearDetailed(ev.text || "", Date.now(), {
-          requirePrefix: cloud,
+          requirePrefix: cloud && !!adapter.state().direct,
           allowFreeform: cloud || !!adapter.state().configured,
           isLocal: (phrase) =>
             Boolean(local(phrase, "auto", process.platform) || translateCommand(phrase)),
@@ -306,7 +375,7 @@ function start(adapter) {
           halt();
           return;
         }
-        const startLive = !isFreeform && cloud && cmd === "wake";
+        const startLive = !isFreeform && cloud && cmd === "wake" && !!adapter.state().direct;
         clearTimeout(idle);
         if (!isFreeform && cmd === "sleep") {
           chime("off");
@@ -315,7 +384,7 @@ function start(adapter) {
           return;
         }
         chime("on");
-        wakeState = cloud ? "armed" : "awake";
+        wakeState = startLive ? "armed" : "awake";
         idle = setTimeout(standby, 30000);
         if (!isFreeform && cmd === "help") {
           notify(
@@ -324,8 +393,13 @@ function start(adapter) {
           );
           return;
         }
-        if (!isFreeform && cmd === "wake" && !cloud) {
-          notify("wake", "Listening for commands for 30 seconds");
+        if (!isFreeform && cmd === "wake" && !startLive) {
+          notify(
+            "wake",
+            cloud && adapter.state().configured
+              ? "Listening for AI command for 30 seconds"
+              : "Listening for commands for 30 seconds",
+          );
           return;
         }
         if (pending || openingPage || adapter.state().active) {
@@ -479,6 +553,8 @@ function start(adapter) {
     }
     if (!w.isDestroyed())
       w.webContents.send("rose:event", { kind, text, ...state() });
+    if (["wake", "error"].includes(kind) || (kind === "sync" && text.includes("speech")))
+      adapter.onWakeChange?.();
     if (pulse.isDestroyed() || w.isDestroyed()) return;
     if (kind === "stop") {
       pulse.hide();
@@ -491,6 +567,7 @@ function start(adapter) {
         "heard",
         "missed",
         "wake",
+        "error",
         "step",
         "busy",
         "done",
@@ -507,7 +584,7 @@ function start(adapter) {
       pulse.showInactive();
       clearTimeout(fade);
       // A question or a pause stays until the next event; news fades.
-      const keep = ["review", "paused", "notice"].includes(kind);
+      const keep = ["review", "paused", "notice", "error"].includes(kind);
       fade = setTimeout(
         () => {
           if (pulse.isDestroyed()) return;
@@ -518,8 +595,9 @@ function start(adapter) {
       );
     }
   };
-  function halt() {
+  function halt(persist = true) {
     wakeMode = null;
+    if (persist) adapter.setWakePref?.(false);
     expires = 0;
     disableWake();
     generation++;
@@ -785,46 +863,24 @@ function start(adapter) {
       return "Stop the current task first.";
     if (op === "download-whistle") {
       if (!windows) return "Offline Whistle speech is for Windows.";
-      if (whistleDownloading) return;
-      whistleDownloading = true;
-      whistlePercent = 0;
-      notify("sync", "Downloading offline speech (19 MB)…");
-      downloadWhistle(whistleDir, {
-        onProgress: ({ file, percent }) => {
-          whistlePercent = percent;
-          notify("sync", `Downloading ${file} (${percent}%)`);
-        },
-      })
-        .then(() => {
-          whistleReady = true;
-          speechEngine = "whistle";
-          notify("sync", "Offline speech ready (Whistle 19 MB)");
-        })
-        .catch((err) => {
-          whistleReady = false;
-          logger.warn("whistle", err?.message || "download failed");
-          notify("error", err?.message || "Offline speech download failed.");
-        })
-        .finally(() => {
-          whistleDownloading = false;
-          notify("sync", "");
-        });
+      ensureWhistle();
       return state();
     }
     if (op === "wake") {
-      if (listener) {
+      if (listener || wakeMode) {
         halt();
-        return;
+        return state();
       }
       const cloud = data === "live";
-      if (cloud && !adapter.state().direct)
-        return "Connect a direct voice provider first.";
+      if (cloud && !adapter.state().configured)
+        return "Connect an AI provider first, or choose Local commands.";
       if (speaker) {
         speaker.kill();
         speaker = null;
       }
+      adapter.setWakePref?.(cloud ? "live" : "local");
       enableWake(cloud);
-      return;
+      return state();
     }
     if (listener && op !== "bar") {
       if (!["stop", "send"].includes(op)) {
@@ -942,6 +998,31 @@ function start(adapter) {
     window: w,
     occupied,
     acknowledge: () => chime("complete"),
+    wakeStatus: () => ({
+      wake: wakeState,
+      wakeMode: wakeMode || false,
+      wakePaused,
+      wakeError,
+      whistleReady,
+      whistleDownloading,
+      whistlePercent,
+      speechEngine,
+    }),
+    setWake: (mode) => {
+      if (!windows) return;
+      if (mode !== "local" && mode !== "live") {
+        if (listener || wakeMode) halt(false);
+        return;
+      }
+      const cloud = mode === "live" && !!adapter.state().configured;
+      if (wakeMode === (cloud ? "live" : "local") && (listener || whistleDownloading))
+        return;
+      if (speaker) {
+        speaker.kill();
+        speaker = null;
+      }
+      enableWake(cloud);
+    },
   };
 }
 module.exports = {

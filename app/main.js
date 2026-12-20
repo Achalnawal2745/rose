@@ -749,6 +749,7 @@ function change(name, value) {
   if (name === "autoListen" && value && config.voice === false)
     throw Error("Turn on Voice first.");
   write(next);
+  if (name === "wakeWord") hub?.setWake?.(value);
   if (name === "automaticUpdates") scheduleUpdates();
   if (name === "show") applyPresence();
   if (name === "privateApp" || name === "excludeApps") syncAppLock();
@@ -824,6 +825,8 @@ function settings() {
       direct: hearsDirectly(),
     }),
     packagedVoice: !!whisper,
+    wakeWord: config.wakeWord || false,
+    wakeStatus: hub?.wakeStatus?.() || null,
     onboarded: !!config.onboarded,
     setupStep: config.setupStep || "",
     platform: process.platform,
@@ -4014,6 +4017,14 @@ else
                 await taskFiles.remember(selection.filePaths[0], guard.signal);
             }
           },
+          setWakePref: (value) => {
+            if ((config.wakeWord || false) === value) return;
+            write(setOption(config, "wakeWord", value));
+            if (hub) refreshSettings();
+          },
+          onWakeChange: () => {
+            if (hub) refreshSettings();
+          },
           liveReplies: (enabled) => {
             write({ ...config, liveReplies: enabled });
             if (!enabled) ui("silence");
@@ -4104,6 +4115,8 @@ else
           },
         });
         scheduleUpdates();
+        if (["local", "live"].includes(config.wakeWord) && config.voice !== false)
+          hub.setWake(config.wakeWord);
         if (useTopEdge() && !startedAtLogin && config.onboarded)
           dockTopBar(true);
         return;

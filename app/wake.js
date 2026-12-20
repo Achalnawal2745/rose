@@ -125,16 +125,18 @@ class Listener {
     if (listed) return { kind: "listed", command: listed };
 
     const match = matchWakePrefix(raw);
-    if (!match || !match.rest) return null;
-    if (NEGATED.test(match.rest)) return null;
+    const inWindow = !requirePrefix && now < this.until;
+    const text = match ? match.rest : inWindow ? String(raw || "").trim() : "";
+    if (!text) return null;
+    if (NEGATED.test(text)) return null;
 
-    if (typeof isLocal === "function" && isLocal(match.rest)) {
+    if (typeof isLocal === "function" && isLocal(text)) {
       this.until = now + 30000;
-      return { kind: "command", text: match.rest, local: true };
+      return { kind: "command", text, local: true };
     }
     if (allowFreeform) {
       this.until = now + 30000;
-      return { kind: "command", text: match.rest, local: false };
+      return { kind: "command", text, local: false };
     }
     return null;
   }

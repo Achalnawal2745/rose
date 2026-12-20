@@ -366,6 +366,30 @@ const pages = {
           prefs.autoListen,
           attempt((on) => set("autoListen", on)),
         ),
+      prefs.platform === "win32" &&
+        prefs.voice &&
+        row(
+          tr("Hey Rose"),
+          prefs.wakeStatus?.whistleDownloading
+            ? tr("Downloading offline speech ({percent}%)", {
+                percent: prefs.wakeStatus.whistlePercent || 0,
+              })
+            : prefs.wakeStatus?.wakeError
+              ? prefs.wakeStatus.wakeError
+              : prefs.wakeStatus?.whistleReady
+                ? tr("Offline speech ready (19 MB)")
+                : tr("Say “Hey Rose” or “Hey Rose, open Chrome”"),
+          segments(
+            tr("Hey Rose"),
+            [
+              [false, tr("Off")],
+              ["local", tr("Shortcuts")],
+              ["live", tr("Start AI")],
+            ],
+            prefs.wakeWord || false,
+            attempt((value) => set("wakeWord", value)),
+          ),
+        ),
       hearing(),
     ];
   },

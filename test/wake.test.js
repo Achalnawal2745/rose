@@ -84,6 +84,39 @@ test("fuzzy wake matcher handles 1-letter mishearings and splits one-sentence co
     }),
     null,
   );
+  // Saying "Hey Rose" alone arms a 30s unprefixed follow-up window when enabled.
+  assert.deepEqual(
+    listener.hearDetailed("Hey Rose", 1000, {
+      requirePrefix: false,
+      allowFreeform: true,
+      isLocal: (t) => Boolean(local(t, "auto", "win32")),
+    }),
+    { kind: "listed", command: "wake" },
+  );
+  assert.deepEqual(
+    listener.hearDetailed("open downloads", 2000, {
+      requirePrefix: false,
+      allowFreeform: true,
+      isLocal: (t) => Boolean(local(t, "auto", "win32")),
+    }),
+    { kind: "command", text: "open downloads", local: true },
+  );
+  assert.deepEqual(
+    listener.hearDetailed("summarize this screen", 3000, {
+      requirePrefix: false,
+      allowFreeform: true,
+      isLocal: (t) => Boolean(local(t, "auto", "win32")),
+    }),
+    { kind: "command", text: "summarize this screen", local: false },
+  );
+  assert.equal(
+    listener.hearDetailed("summarize this screen", 40000, {
+      requirePrefix: false,
+      allowFreeform: true,
+      isLocal: (t) => Boolean(local(t, "auto", "win32")),
+    }),
+    null,
+  );
 });
 
 test("Whistle downloader verifies SHA-256 checksums and rejects corrupted or HTTP downloads", async () => {

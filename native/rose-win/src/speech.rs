@@ -35,13 +35,13 @@ use windows::Win32::UI::Shell::{
 
 const SAMPLE_RATE: usize = 16_000;
 const CHUNK_MS: u64 = 30;
-const CALIBRATION_SECS: f32 = 0.65;
-const NOISE_FLOOR_MIN: f32 = 1e-5;
-const VOICED_MULT: f32 = 3.5;
-const START_MULT: f32 = 4.2;
-const QUIET_MULT: f32 = 2.0;
+const CALIBRATION_SECS: f32 = 0.45;
+const NOISE_FLOOR_MIN: f32 = 2e-6;
+const VOICED_MULT: f32 = 3.0;
+const START_MULT: f32 = 3.5;
+const QUIET_MULT: f32 = 1.9;
 const LEVEL_SMOOTH_TAU: f32 = 0.045;
-const MIN_VOICED_SECS: f32 = 0.16;
+const MIN_VOICED_SECS: f32 = 0.12;
 const WAKE_END_SECS: f32 = 0.55;
 const DICTATE_END_SECS: f32 = 0.95;
 const MAX_CLIP_SECS: f32 = 15.0;
@@ -276,12 +276,13 @@ fn transcribe_whistle(dir: &Path, pcm: &[f32], keywords: &[String]) -> Result<St
         .current_dir(dir)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
-        .stderr(Stdio::null())
+        .stderr(Stdio::piped())
         .creation_flags(CREATE_NO_WINDOW)
         .spawn()
         .map_err(|e| format!("failed to launch needle.exe: {e}"))?;
 
     let mut stdout_pipe = child.stdout.take();
+    let mut stderr_pipe = child.stderr.take();
     let reader = std::thread::spawn(move || {
         let mut buf = Vec::new();
         if let Some(p) = stdout_pipe.as_mut() {
@@ -289,11 +290,18 @@ fn transcribe_whistle(dir: &Path, pcm: &[f32], keywords: &[String]) -> Result<St
         }
         buf
     });
+    let err_reader = std::thread::spawn(move || {
+        let mut buf = Vec::new();
+        if let Some(p) = stderr_pipe.as_mut() {
+            let _ = p.read_to_end(&mut buf);
+        }
+        buf
+    });
 
     let deadline = Instant::now() + ENGINE_TIMEOUT;
-    loop {
+    let status = loop {
         match child.try_wait() {
-            Ok(Some(_)) => break,
+            Ok(Some(st)) => break st,
             Ok(None) if Instant::now() < deadline => {
                 std::thread::sleep(Duration::from_millis(20));
             }
@@ -301,12 +309,14 @@ fn transcribe_whistle(dir: &Path, pcm: &[f32], keywords: &[String]) -> Result<St
                 let _ = child.kill();
                 let _ = child.wait();
                 let _ = reader.join();
+                let _ = err_reader.join();
                 return Err("whistle timed out".to_string());
             }
         }
-    }
+    };
 
     let bytes = reader.join().unwrap_or_default();
+    let err_bytes = err_reader.join().unwrap_or_default();
     let text = String::from_utf8_lossy(&bytes);
     let parsed = text
         .lines()
@@ -317,6 +327,14 @@ fn transcribe_whistle(dir: &Path, pcm: &[f32], keywords: &[String]) -> Result<St
                 .and_then(|v| v.get("text").and_then(|t| t.as_str()).map(str::to_owned))
         })
         .unwrap_or_default();
+    if parsed.trim().is_empty() && !status.success() {
+        let err = String::from_utf8_lossy(&err_bytes).trim().to_string();
+        return Err(if err.is_empty() {
+            format!("needle.exe exited with {status}")
+        } else {
+            format!("needle.exe failed: {err}")
+        });
+    }
     Ok(parsed.trim().to_string())
 }
 
