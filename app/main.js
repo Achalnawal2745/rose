@@ -204,6 +204,8 @@ const {
 } = require("./controls/review");
 const { paste } = require("./paste");
 const { scrollCheck } = require("./controls/outcome");
+const { compositorDetail } = require("./controls/detail");
+const { validRegion } = require("./zoom");
 const { portalDisplay, portalSource } = require("./gnome");
 const { createShare, WorkScreen } = require("./share");
 const { Login, LOGIN_FLAG } = require("./login");
@@ -1750,7 +1752,7 @@ async function grab(kind, arg) {
   if (driver.gnome && kind === "record") shared();
   if (
     process.platform === "win32" &&
-    kind === "frame" &&
+    (kind === "frame" || kind === "zoom") &&
     !driver.gnome &&
     windowsControls.nativeHelperPath?.()
   ) {
@@ -1759,11 +1761,17 @@ async function grab(kind, arg) {
     const frame = await windowsControls.captureFrame?.(config.privateApp, rect);
     if (frame) {
       logger.info("capture", `rust d3d11 ${Date.now() - started}ms`);
-      return frame;
+      if (kind === "zoom") {
+        const img = nativeImage.createFromDataURL(frame);
+        if (!img.isEmpty()) return compositorDetail(img, arg);
+      } else {
+        return frame;
+      }
     }
   }
   if (compositor && kind !== "record") {
     let img = await capture();
+    if (kind === "zoom") return compositorDetail(img, arg);
     const { width, height } = img.getSize();
     if (kind === "crop") {
       const x = Math.floor((width * arg.x) / 1000),
@@ -3033,6 +3041,21 @@ function connect(voiceSession = false) {
       ]);
       if (!includeDesktop || !config.shareDesktop) return controls;
       return [journal.describe(), windows, controls].filter(Boolean).join("\n");
+    },
+    zoom: async (box, frame) => {
+      if (!validRegion(box)) throw Error("Invalid region");
+      if (reviewing()) throw Error("Paused · The target changed. Ask again.");
+      const hands = guard.hands();
+      const shot = await media("zoom", box);
+      if (
+        reviewing() ||
+        !shot?.image ||
+        !patchMatches(frame, shot.frame, { action: "wait" }, box)
+      )
+        throw Error("Paused · The target changed. Ask again.");
+      guard.saw(shot.frame, hands);
+      const { width, height } = shared().bounds;
+      return { ...shot, bounds: { width, height } };
     },
     point: (text) => guard.point(text, config.language),
     partial: (text) => {

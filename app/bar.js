@@ -602,6 +602,7 @@ async function media(kind, arg, fresh = false) {
     return blob.arrayBuffer();
   }
   const { videoWidth: w, videoHeight: h } = video;
+  if (kind === "zoom") return detailSample(frameCanvas, video, arg);
   const c = kind === "crop" ? document.createElement("canvas") : frameCanvas;
   const r = kind === "crop" ? arg : { x: 0, y: 0, w: 1000, h: 1000 };
   const scale = kind === "crop" ? 1 : Math.min(1, 1440 / Math.max(w, h));
