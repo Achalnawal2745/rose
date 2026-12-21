@@ -409,23 +409,29 @@ async function startVoice(automatic, trialId) {
   if (v !== version || !session) return;
   voice = true;
   show("working", tr("Starting voice…"));
-  const mic = await navigator.mediaDevices.getUserMedia({
-    audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true },
-  });
-  if (v !== version) {
-    mic.getTracks().forEach((t) => t.stop());
-    return;
-  }
-  stream = mic;
-  function audioFailed() {
+  const active = () => voice && v === version;
+  function audioFailed(reason = "microphone") {
     if (v !== version) return;
-    sky.send("stop", "microphone");
+    sky.send("stop", reason);
     // Drop queued audio and release capture before the main process replies.
     reset();
   }
+  audioTimer = setTimeout(() => audioFailed("mic-timeout"), 20000);
+  let mic;
+  try {
+    mic = await openMicrophoneInput(session.micDevice, active);
+  } catch (error) {
+    return audioFailed("mic-" + micIssue(error));
+  }
+  if (!active() || !mic) {
+    mic?.getTracks().forEach((t) => t.stop());
+    return;
+  }
+  clearTimeout(audioTimer);
+  stream = mic;
   const track = mic.getAudioTracks()[0];
   if (!track || track.readyState === "ended") return audioFailed();
-  track.onended = audioFailed;
+  track.onended = () => audioFailed();
   // Even complete silence produces a block every 20 ms. Start the deadline
   // after permission is granted, and avoid scheduling a timer per block.
   let lastBlock = performance.now();
@@ -437,12 +443,37 @@ async function startVoice(automatic, trialId) {
   }
   checkAudio();
   const rate = session.rate || 24000;
-  context = new AudioContext({ sampleRate: rate });
-  await context.audioWorklet.addModule("audio.js");
-  if (v !== version) return;
-  const processor = new AudioWorkletNode(context, "pcm");
-  processor.onprocessorerror = audioFailed;
-  processor.port.onmessage = ({ data }) => {
+  let quiet = 0,
+    audible = 0,
+    checked = false;
+  function checkInput(data) {
+    if (checked || muted || mode !== "listening" || session.capture === false)
+      return;
+    const power = micPower(data);
+    if (power >= 0.004) {
+      if (++audible >= 4) {
+        checked = true;
+        if ($("sheet").dataset.kind === "quiet-input") {
+          closeSheet();
+          refresh();
+        }
+      }
+      return;
+    }
+    if (++quiet !== 300 || !$("settings").hidden || !$("sheet").hidden) return;
+    const msg =
+      "No clear sound from " + (track.label || "this microphone") + ".";
+    openSheet(
+      "quiet-input",
+      h("p.sp2", null, msg),
+      btn("sec", "Keep listening", () => {
+        closeSheet();
+        refresh();
+      }),
+    );
+    announce(msg);
+  }
+  function receive(data) {
     if (!voice || v !== version) return;
     if (data?.byteLength !== rate / 25) return audioFailed();
     lastBlock = performance.now();
@@ -450,14 +481,16 @@ async function startVoice(automatic, trialId) {
       audioReady = true;
       show("listening");
     }
-    wave.set(loudness(data));
+    checkInput(data);
+    wave.set(muted ? 0 : loudness(data));
     sky.send("audio", data);
-  };
-  context
-    .createMediaStreamSource(stream)
-    .connect(processor)
-    .connect(context.destination);
-  await context.resume();
+  }
+  try {
+    context = new AudioContext({ sampleRate: rate });
+    await startMicPcm(context, mic, active, receive, audioFailed);
+  } catch {
+    return audioFailed();
+  }
   if (v === version && session.capture) await capture();
 }
 $("command").onsubmit = async (e) => {

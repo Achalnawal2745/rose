@@ -19,11 +19,20 @@ let current = {},
   toastTimer,
   lab = false,
   dictating = false;
+const stopMicCheck =
+  $("micTest") && $("micMeter") && $("micResult")
+    ? microphoneCheck($("micTest"), $("micMeter"), $("micResult"))
+    : () => {};
 function tab(id) {
+  if (id !== "voice") stopMicCheck();
   for (const s of all("section")) s.hidden = s.id !== id;
   for (const b of all("nav button"))
     b.classList.toggle("selected", b.dataset.tab === id);
 }
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) stopMicCheck();
+});
+window.addEventListener("pagehide", () => stopMicCheck());
 function toast(msg) {
   $("toast").hidden = false;
   $("toast").textContent = msg;
@@ -301,6 +310,7 @@ function paint(d) {
   }
 }
 async function action(op, data) {
+  if (op !== "state") stopMicCheck();
   try {
     const d = await pilot.send(op, data);
     if (typeof d === "string") {

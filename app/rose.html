@@ -149,7 +149,10 @@
           <div class="fileRow">
             <button class="primary" data-start>Enable “Hey Rose”</button>
             <button id="downloadWhistle">Download Offline Speech (19 MB)</button>
+            <button id="micTest" type="button">Test microphone</button>
           </div>
+          <progress id="micMeter" max="100" value="0" hidden></progress>
+          <p id="micResult"></p>
           <p id="whistleStatus">
             Optional 19 MB offline Whistle engine (works on any Windows 10/11 PC without Windows Speech setup).
           </p>
@@ -293,6 +296,8 @@
       <button class="primary" id="allow">Enable microphone</button>
     </dialog>
     <div id="toast" hidden role="status"></div>
+    <script src="mic-input.js"></script>
+    <script src="mic-check.js"></script>
     <script src="rose-view.js"></script>
   </body>
 </html>

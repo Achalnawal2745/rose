@@ -206,6 +206,7 @@ const { paste } = require("./paste");
 const { scrollCheck } = require("./controls/outcome");
 const { compositorDetail } = require("./controls/detail");
 const { validRegion } = require("./zoom");
+const { computerCheck, desktopCommand } = require("./diagnostics");
 const { portalDisplay, portalSource } = require("./gnome");
 const { createShare, WorkScreen } = require("./share");
 const { Login, LOGIN_FLAG } = require("./login");
@@ -3452,6 +3453,46 @@ ipcMain.on("command", (event, input) => {
 });
 async function submitBar(input) {
   if (hub && (await hub.web(input))) return;
+  if (desktopCommand(input) === "check") {
+    status("Checking computer…");
+    const report = await computerCheck({
+      signal: guard.signal,
+      permissions: permissionState(),
+      restricted: !!config.privateApp,
+      capture: async () => {
+        const frame = await media("frame");
+        return !nativeImage.createFromDataURL(frame).isEmpty();
+      },
+      display: () => shared(),
+      focus: compositor
+        ? undefined
+        : () =>
+            mac
+              ? frontWindow()?.match(/:[1-9]\d*$/)
+              : linux
+                ? driver.keyboardTarget?.(guard.signal)
+                : driver.active?.(),
+      pointer: cursor,
+      voice: config.voice === false ? "off" : direct() ? "remote" : "local",
+      speech: async () => {
+        if (process.platform === "win32") {
+          const whistleDir = require("node:path").join(
+            app.getPath("userData"),
+            "whistle",
+          );
+          if (await require("./whistle").verifyWhistle(whistleDir)) return true;
+        }
+        await ready("whisper", fetch, guard.signal);
+        return true;
+      },
+    });
+    const okCount = report.rows.filter((r) => r.ok).length;
+    const summary = report.rows
+      .map((r) => `${r.ok ? "✓" : "✗"} ${r.name}: ${r.detail}`)
+      .join(" · ");
+    finish(`Computer check (${okCount}/${report.rows.length}): ${summary}`);
+    return;
+  }
   return run(input);
 }
 // Buttons in the bar only name a step. They never carry a request or approve.
