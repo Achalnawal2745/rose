@@ -290,6 +290,13 @@ test("UWP hosted Calculator matches window control and destroyed bar mail never 
     ),
     false,
   );
+  assert.equal(
+    matchesWindow(
+      { exe: "Antigravity IDE.exe", cls: "Chrome_WidgetWin_1", title: "Antigravity" },
+      "antigravity",
+    ),
+    true,
+  );
   let destroyed = false;
   let sent = 0;
   const send = mail({

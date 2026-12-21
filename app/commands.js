@@ -37,6 +37,7 @@ const aliases = {
   "microsoft teams": "teams",
   "visual studio code": "vscode",
   "vs code": "vscode",
+  "antigravity ide": "antigravity",
   finder: "files",
   "file explorer": "files",
   explorer: "files",

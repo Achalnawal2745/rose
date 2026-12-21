@@ -17,6 +17,7 @@ const apps = {
   whatsapp: ["whatsapp.exe", "WhatsApp"],
   teams: ["ms-teams.exe", "Microsoft Teams"],
   terminal: ["windowsterminal.exe", "Terminal"],
+  antigravity: ["antigravity ide.exe", "Antigravity"],
 };
 const operations = [
   "close_window",
@@ -53,6 +54,7 @@ function matchesWindow({ exe, cls, title }, app) {
   const id = String(exe || "").toLowerCase();
   if (!id) return false;
   if (id === apps[app][0]) return true;
+  if (app === "antigravity" && id === "antigravity.exe") return true;
   const wantTitle = titled[app];
   return (
     !!wantTitle &&
