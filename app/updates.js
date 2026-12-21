@@ -176,13 +176,7 @@ class Updates {
       if (silent && !this.enabled) return;
       this.offer = candidate;
       if (!candidate) return this.publish("current");
-      this.publish(
-        candidate.automatic &&
-          this.app.isPackaged &&
-          (this.platform !== "linux" || process.env.APPIMAGE)
-          ? "available"
-          : "manual",
-      );
+      this.publish(this.canInstall(candidate) ? "available" : "manual");
       if (silent && this.notified !== candidate.version) {
         this.notified = candidate.version;
         this.announce?.(candidate.version);
@@ -214,7 +208,8 @@ class Updates {
       this.publish("installing");
       this.beforeRestart();
       this.updater.quitAndInstall(true, true);
-    } catch {
+    } catch (e) {
+      logger.warn("updates", e?.message || "update install failed");
       this.ready = null;
       this.publish("retry");
     } finally {
@@ -386,7 +381,8 @@ class Updates {
         if (this.ready !== update) return;
         await this.restart();
       }
-    } catch {
+    } catch (e) {
+      logger.warn("updates", e?.message || "update check failed");
       if (!this.quiet) await this.failure();
     } finally {
       this.checking = false;
@@ -444,7 +440,8 @@ class Updates {
         this.report(clamped);
       });
       // Squirrel can still reject the signature after quitAndInstall is called.
-      engine.on("error", () => {
+      engine.on("error", (err) => {
+        logger.warn("updates", err?.message || "autoUpdater error");
         if (!this.ready) return;
         this.ready = null;
         if (this.status?.phase && this.offer) return this.publish("retry");
