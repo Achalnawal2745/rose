@@ -139,7 +139,7 @@ test("model shortcuts are checked before any step in the batch runs", () => {
       /Unsupported shortcut/,
       text,
     );
-  for (const text of ["primary+[", "Ctrl + Shift + T", "meta+]", "escape"]) {
+  for (const text of ["primary+[", "Ctrl + Shift + T", "meta+]", "escape", "meta"]) {
     validate([{ action: "press", text }]);
     chord(text);
   }

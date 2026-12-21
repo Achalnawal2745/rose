@@ -46,6 +46,7 @@ const symbols = {
   backspace: "BackSpace",
   space: "space",
   escape: "Escape",
+  meta: "Super_L",
   delete: "Delete",
   home: "Home",
   end: "End",
