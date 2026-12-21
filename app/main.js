@@ -203,6 +203,7 @@ const {
   reviewCount,
 } = require("./controls/review");
 const { paste } = require("./paste");
+const { scrollCheck } = require("./controls/outcome");
 const { portalDisplay, portalSource } = require("./gnome");
 const { createShare, WorkScreen } = require("./share");
 const { Login, LOGIN_FLAG } = require("./login");
@@ -473,6 +474,7 @@ const shared = () => {
 const apiKey = () => readKey(provider(), config, safeStorage, providerEnv);
 const guard = new Guard({
   access: platformAccess(),
+  scrollChanged: scrollCheck(nativeImage),
   multiple,
   bounds: () => {
     if (
@@ -2097,6 +2099,31 @@ async function keyboardTarget(signal, check, expected) {
   if (!target) throw new Changed("Paused · The target changed. Ask again.");
   return target;
 }
+async function screenForInput(signal, check) {
+  const starting = process.platform === "win32" && guard.access.warm?.(signal);
+  if (!starting) return guard.otherScreen();
+  const before = guard.hands();
+  const target = await inFront(check);
+  const ready = await starting;
+  signal.throwIfAborted();
+  if (!ready) throw Error(needsFocus);
+  const away = await guard.otherScreen();
+  signal.throwIfAborted();
+  const now = guard.hands();
+  if (
+    bar.isFocused() ||
+    !target ||
+    target !== driver.active() ||
+    now.clicks !== before.clicks ||
+    driver.pressing()
+  )
+    throw Error("Paused · You took control");
+  if (now.strokes !== before.strokes || driver.typing()) {
+    if (!voice) throw Error("Paused · You took control");
+    guard.concurrent = true;
+  }
+  return away;
+}
 async function execute(
   steps,
   localOnly,
@@ -2111,6 +2138,17 @@ async function execute(
   const { signal } = guard;
   const bounds = compositor ? await driver.monitor() : shared().bounds;
   const split = multiple();
+  const checkPoint = ({ x, y }) => {
+    if (
+      !(
+        x >= bounds.x &&
+        y >= bounds.y &&
+        x < bounds.x + bounds.width &&
+        y < bounds.y + bounds.height
+      )
+    )
+      throw Error(needsFocus);
+  };
   let background = false,
     physical = false,
     away = false;
@@ -2185,18 +2223,10 @@ async function execute(
       physical = pointerInput || ["press", "type", "move", "open"].includes(a);
       if (voice && ownPointer && driver.typing()) guard.concurrent = true;
       if (split && physical) {
-        away = await guard.otherScreen();
+        away = await screenForInput(signal, () => check());
         signal.throwIfAborted();
         if (away == null) throw Error(needsFocus);
-        if (
-          pointerInput &&
-          s.x == null &&
-          (last.x < bounds.x ||
-            last.y < bounds.y ||
-            last.x >= bounds.x + bounds.width ||
-            last.y >= bounds.y + bounds.height)
-        )
-          throw Error(needsFocus);
+        if (pointerInput && s.x == null) checkPoint(last);
       }
       if (physical && (away || guard.concurrent || guard.backgroundWindow)) {
         if (localOnly || a !== "click" || s.x == null) throw Error(needsFocus);
@@ -2306,6 +2336,13 @@ async function execute(
       const starts = (own = {}) => {
         hand = {
           ...guard.hands(),
+          scroll:
+            a === "scroll"
+              ? {
+                  x: s.x ?? ((last.x - bounds.x) * 1000) / bounds.width,
+                  y: s.y ?? ((last.y - bounds.y) * 1000) / bounds.height,
+                }
+              : null,
           own,
           window: frontNow(),
           there: a === "open" && alreadyThere(s.text),
@@ -2621,6 +2658,10 @@ async function execute(
           arrived = true;
         } else {
           await pointer.free(check);
+          if (split && pointerInput) {
+            checkPoint(at);
+            checkPoint(pointer.cursor());
+          }
           // Hovering only works while the real pointer stays there.
           if (pointerInput) await send(pointer.toScreen(at));
           else await driver.move(pointer.toScreen(at));

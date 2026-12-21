@@ -550,7 +550,14 @@ function capture() {
       .getDisplayMedia({ video: { frameRate: 24 }, audio: false })
       .catch((cause) => {
         if (v !== displayVersion) throw Error("Cancelled");
-        throw Error(tr("Rose couldn’t see the screen."), { cause });
+        throw Error(
+          tr(
+            prefs?.platform === "win32" && cause?.name === "NotReadableError"
+              ? "Rose couldn’t see the screen. Check screen capture in Windows Settings."
+              : "Rose couldn’t see the screen.",
+          ),
+          { cause },
+        );
       });
     if (v !== displayVersion) {
       s.getTracks().forEach((t) => t.stop());

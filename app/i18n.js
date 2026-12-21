@@ -202,6 +202,8 @@ const korean = {
   "Turn on Voice first.": "먼저 음성을 켜세요.",
   "That setting couldn’t be changed.": "이 설정을 변경할 수 없습니다.",
   "Rose couldn’t see the screen.": "Rose가 화면을 볼 수 없습니다.",
+  "Rose couldn’t see the screen. Check screen capture in Windows Settings.":
+    "Rose가 화면을 볼 수 없습니다. Windows 설정에서 화면 캡처를 확인하세요.",
   "Rose can’t turn this language into text on this computer yet. Type instead, or choose another language.":
     "아직 이 컴퓨터에서 이 언어를 텍스트로 변환할 수 없습니다. 대신 입력하거나 다른 언어를 선택하세요.",
   "Your plan has no model that can see the screen yet.":
@@ -974,6 +976,8 @@ const simplifiedChinese = {
   "Turn on Voice first.": "请先打开语音。",
   "That setting couldn’t be changed.": "无法更改此设置。",
   "Rose couldn’t see the screen.": "Rose 无法看到屏幕。",
+  "Rose couldn’t see the screen. Check screen capture in Windows Settings.":
+    "Rose 无法看到屏幕。请在 Windows 设置中检查屏幕捕获设置。",
   "Rose can’t turn this language into text on this computer yet. Type instead, or choose another language.":
     "Rose 目前无法在这台电脑上将此语言转成文字。请改用打字，或选择其他语言。",
   "Your plan has no model that can see the screen yet.":
@@ -1778,6 +1782,8 @@ const traditionalChinese = {
   "Turn on Voice first.": "請先開啟語音。",
   "That setting couldn’t be changed.": "無法更改此設定。",
   "Rose couldn’t see the screen.": "Rose 無法看到螢幕。",
+  "Rose couldn’t see the screen. Check screen capture in Windows Settings.":
+    "Rose 無法看到螢幕。請在 Windows 設定中檢查螢幕擷取設定。",
   "Rose can’t turn this language into text on this computer yet. Type instead, or choose another language.":
     "Rose 目前無法在這台電腦上將此語言轉成文字。請改用打字，或選擇其他語言。",
   "Your plan has no model that can see the screen yet.":

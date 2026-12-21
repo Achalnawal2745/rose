@@ -168,6 +168,7 @@ class Guard {
     read,
     approve,
     patchMatches,
+    scrollChanged,
     showLabel,
     delay = wait,
     reviewMode = () => "all",
@@ -183,6 +184,7 @@ class Guard {
       read,
       approve,
       patchMatches,
+      scrollChanged,
       showLabel,
       delay,
       reviewMode,
@@ -886,8 +888,13 @@ class Guard {
       step.action.includes("click") &&
       Number.isFinite(step.x) &&
       Number.isFinite(step.y);
+    const scrolling =
+      step.action === "scroll" && this.scrollChanged && hand?.scroll;
     const unchanged = (frame) =>
-      frame === earlier || (local && this.patchMatches(earlier, frame, step));
+      frame === earlier ||
+      (local && this.patchMatches(earlier, frame, step)) ||
+      (scrolling &&
+        !this.scrollChanged(earlier, frame, { ...scrolling, dy: step.dy }));
     let frame = await next();
     let same = unchanged(frame);
     if (same) {
@@ -907,7 +914,7 @@ class Guard {
     // scrolling by itself has nothing to wait for.
     const compared = following
       ? needsReview(following)
-      : step.action !== "scroll";
+      : step.action !== "scroll" || !!scrolling;
     // With nothing left to do, the AI looks next. A tab can change at once and
     // its page a moment later, so a tiny change isn't the result yet.
     const looking =
