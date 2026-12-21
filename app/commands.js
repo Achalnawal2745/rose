@@ -579,7 +579,13 @@ function validate(steps) {
     if (windows.operations.includes(a)) {
       const target =
         typeof s.text === "string" ? windowTarget(s.text) : "";
-      if (!target || !Object.hasOwn(windows.apps, target)) {
+      const dynamicWin =
+        process.platform === "win32" &&
+        target.length >= 2 &&
+        target.length <= 80 &&
+        !/\.exe$/i.test(target) &&
+        !/[\p{Cc}\p{Cf}]/u.test(target);
+      if (!target || (!Object.hasOwn(windows.apps, target) && !dynamicWin)) {
         logger.warn("validate", "Unsupported window target: " + String(s.text ?? ""));
         throw Error("Unsupported window target");
       }

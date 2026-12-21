@@ -297,6 +297,20 @@ test("UWP hosted Calculator matches window control and destroyed bar mail never 
     ),
     true,
   );
+  assert.equal(
+    matchesWindow(
+      { exe: "Discord.exe", cls: "Chrome_WidgetWin_1", title: "Discord" },
+      "discord",
+    ),
+    true,
+  );
+  assert.equal(
+    matchesWindow(
+      { exe: "Postman.exe", cls: "Chrome_WidgetWin_1", title: "My Workspace - Postman" },
+      "postman",
+    ),
+    true,
+  );
   let destroyed = false;
   let sent = 0;
   const send = mail({

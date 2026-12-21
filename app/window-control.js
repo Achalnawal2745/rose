@@ -48,19 +48,31 @@ const titled = {
 };
 function matchesWindow({ exe, cls, title }, app) {
   if (cls === "Windows.UI.Core.CoreWindow") return false;
-  if (app === "files" && cls !== "CabinetWClass") return false;
-  if (["chrome", "edge", "brave"].includes(app) && cls !== "Chrome_WidgetWin_1")
+  if (/^(?:Shell_(?:Secondary)?TrayWnd|Progman|WorkerW)$/i.test(String(cls || "")))
     return false;
   const id = String(exe || "").toLowerCase();
   if (!id) return false;
-  if (id === apps[app][0]) return true;
-  if (app === "antigravity" && id === "antigravity.exe") return true;
-  const wantTitle = titled[app];
-  return (
-    !!wantTitle &&
-    id === "applicationframehost.exe" &&
-    wantTitle.test(String(title || "").trim())
-  );
+  if (Object.hasOwn(apps, app)) {
+    if (app === "files" && cls !== "CabinetWClass") return false;
+    if (["chrome", "edge", "brave"].includes(app) && cls !== "Chrome_WidgetWin_1")
+      return false;
+    if (id === apps[app][0]) return true;
+    if (app === "antigravity" && id === "antigravity.exe") return true;
+    const wantTitle = titled[app];
+    return (
+      !!wantTitle &&
+      id === "applicationframehost.exe" &&
+      wantTitle.test(String(title || "").trim())
+    );
+  }
+  const target = String(app || "").trim().toLowerCase();
+  if (target.length < 2) return false;
+  const stem = id.replace(/\.exe$/i, "").replace(/[^a-z0-9]+/g, "");
+  const norm = target.replace(/\.exe$/i, "").replace(/[^a-z0-9]+/g, "");
+  if (norm && (stem === norm || (norm.length >= 3 && stem.includes(norm))))
+    return true;
+  const text = String(title || "").trim().toLowerCase();
+  return text === target || (target.length >= 3 && text.includes(target));
 }
 function windowCommand(input) {
   const s = input
@@ -231,7 +243,10 @@ function windowsBackend() {
     const cls = buf.toString("utf16le", 0, 2 * name(hwnd, buf, 256));
     const exe = identify(hwnd)?.id;
     let title = "";
-    if (titled[app] && exe?.toLowerCase() === "applicationframehost.exe") {
+    if (
+      !Object.hasOwn(apps, app) ||
+      (titled[app] && exe?.toLowerCase() === "applicationframehost.exe")
+    ) {
       const tbuf = Buffer.alloc(1024);
       title = tbuf.toString("utf16le", 0, 2 * text(hwnd, tbuf, 512));
     }
