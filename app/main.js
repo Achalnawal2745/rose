@@ -74,6 +74,7 @@ const { Subscription, Server } = require("./codex");
 const { OpenRouter, OpenRouterText, catalog } = require("./openrouter");
 const { OpenAI, Google } = require("./openai");
 const { TrustedRouter, trustedRouterModels } = require("./trustedrouter");
+const { AIMLAPI, aimlapiModels } = require("./aimlapi");
 const appNotes = require("./app-notes");
 const windowsControls = require("./controls/windows");
 const logger = require("./logger");
@@ -1077,6 +1078,7 @@ handle("models", async () => {
   const list = {
     openrouter: async () => (routerList = await catalog()),
     trustedrouter: trustedRouterModels,
+    aimlapi: aimlapiModels,
     vercel: gatewayModels,
     deepseek: async () =>
       deepseekModels(readKey("deepseek", config, safeStorage, providerEnv)),
@@ -2979,6 +2981,7 @@ function connect(voiceSession = false) {
     minicpm: MiniCPM,
     openrouter: config.routerAudio ? OpenRouter : OpenRouterText,
     trustedrouter: TrustedRouter,
+    aimlapi: AIMLAPI,
     vercel: Vercel,
     deepseek: DeepSeek,
     custom: CustomGateway,
@@ -3168,6 +3171,7 @@ const links = {
     "https://vercel.com/d?to=%2F%5Bteam%5D%2F%7E%2Fai-gateway%2Fapi-keys&title=AI+Gateway+API+Keys",
   deepseek: "https://platform.deepseek.com/api_keys",
   trustedrouter: "https://trustedrouter.com/console/api-keys",
+  aimlapi: "https://aimlapi.com/app/keys",
   voiceGuide:
     "https://github.com/" +
     /github\.com\/([^/]+\/[^/.]+)/.exec(

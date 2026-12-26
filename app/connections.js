@@ -21,6 +21,10 @@ const checks = {
 checks.api = checks.openai;
 checks.google = checks.gemini;
 checks.routerlive = checks.openrouter;
+const probes = {
+  trustedrouter: "https://api.trustedrouter.com/v1/chat/completions",
+  aimlapi: "https://api.aimlapi.com/v1/chat/completions",
+};
 
 class Refused extends Error {
   constructor(text, values) {
@@ -32,9 +36,8 @@ class Unusable extends Error {}
 async function checkKey(id, model, key, request = fetch) {
   const service = serviceName(id);
   const values = { service };
-  // TrustedRouter lists its models to anyone, so only a real request can tell.
   const [url, header] = checks[id]?.(encodeURIComponent(model)) || [
-    "https://api.trustedrouter.com/v1/chat/completions",
+    probes[id] || probes.trustedrouter,
   ];
   const init = checks[id]
     ? {}
@@ -62,7 +65,8 @@ async function checkKey(id, model, key, request = fetch) {
   });
   response.body?.cancel().catch(() => {});
   const { status } = response;
-  if (status === 401 || status === 403 || (header && status === 400))
+  const strict = id === "aimlapi";
+  if (status === 401 || ((header || strict) && [400, 403].includes(status)))
     throw new Refused(
       "{service} didn’t accept this key. Copy the whole key and try again.",
       values,

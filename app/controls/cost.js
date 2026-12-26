@@ -39,6 +39,8 @@ const latin = {
     "купить",
     "zapłać",
     "kup",
+    "kharid(?:o|en)",
+    "bhugtan",
   ],
   delete: [
     "delete",
@@ -67,6 +69,8 @@ const latin = {
     "verwijderen",
     "удалить",
     "usuń",
+    "hata(?:o|yen|en)",
+    "mita(?:o|yen|en)",
   ],
   send: [
     "send",
@@ -94,6 +98,8 @@ const latin = {
     "отправить",
     "опубликовать",
     "wyślij",
+    "bhej(?:o|en)",
+    "sajha",
   ],
   move: ["move", "rename", "new folder with selection", "replace"],
   agree: [
@@ -106,16 +112,17 @@ const latin = {
     "deploy",
     "merge",
     "i agree",
+    "anumati",
   ],
 };
 const unspaced = {
   pay: /支付|付款|购买|購買|下单|下單|订购|訂購|結帳|结账|結賬|購入|注文|支払|予約する|결제|구매|주문|지불|ادفع|شراء|دفع|भुगतान|खरीद/u,
   delete:
-    /删除|刪除|移除|清空|卸载|解除安裝|削除|消去|ゴミ箱|삭제|제거|비우기|حذف|हटाएं|मिटाएं/u,
-  send: /发送|發送|傳送|发布|發佈|發布|分享|提交|送信|投稿|共有|公開|보내기|전송|게시|공유|제출|إرسال|نشر|مشاركة|भेजें|साझा/u,
+    /删除|刪除|移除|清空|卸载|解除安裝|削除|消去|ゴミ箱|삭제|제거|비우기|حذف|हटाएं|हटाओ|मिटाएं|मिटाओ/u,
+  send: /发送|發送|傳送|发布|發佈|發布|分享|提交|送信|投稿|共有|公開|보내기|전송|게시|공유|제출|إرسال|نشر|مشاركة|भेजें|भेजो|साझा/u,
   move: /移动|移動|重命名|重新命名|名前を変更|이동|이름 변경/u,
   agree:
-    /授权|授權|允许|允許|批准|安装|安裝|許可|承認|インストール|허용|승인|설치/u,
+    /授权|授權|允许|允許|批准|安装|安裝|許可|承認|インストール|허용|승인|설치|अनुमति/u,
 };
 const patterns = Object.entries(latin).map(([kind, words]) => [
   kind,
@@ -193,11 +200,17 @@ function cardNumber(text) {
 const lookupField = /\b(?:search|address|url|find|filter|go to|location|query)\b/i;
 const messageField = /\b(?:message|chat|reply|compose|prompt|comment|post|tweet|ask|talk)\b/i;
 
+const webChats =
+  /whatsapp|telegram|messenger|slack|discord|microsoft teams|google chat|wechat|signal|instagram|linkedin|direct messages?/i;
+const browsers =
+  /^(?:chrome|msedge|firefox|brave|opera|vivaldi|arc|iexplore)(?:\.exe)?$|com\.google\.chrome|com\.microsoft\.edgemac|org\.mozilla\.firefox|com\.apple\.safari|com\.brave\.browser|company\.thebrowser\.browser/i;
+
 // Return and Space press whatever is focused, so they need to know where.
 function submits(step, app, item) {
   if (!app) return "unknown";
   if (terminals.test(app.id)) return "run";
   if (messengers.test(app.id)) return "send";
+  if (browsers.test(app.id) && webChats.test(app.title || "")) return "send";
   const boxName = String(item?.name || step?.target || "");
   if (boxName && !lookupField.test(boxName) && messageField.test(boxName))
     return "send";
@@ -234,13 +247,17 @@ function cost(step, { item, app, platform = process.platform } = {}) {
   const { action } = step;
   if (action === "record") found.push("record");
   if (declared.includes(step.effect)) found.push(step.effect);
-  if (action === "click" || action === "double_click") {
-    if (named(step.target) === "send") found.push("send");
+  if (action === "click" || action === "double_click" || action === "right_click") {
+    const calculator = calculators.test(app?.id || "");
+    let said = named(step.target);
+    if (said === "delete" && calculator) said = null;
+    if (said) found.push(said);
     let kind = named(item?.name);
-    if (kind === "delete" && calculators.test(app?.id || "")) kind = null;
+    if (kind === "delete" && calculator) kind = null;
     if (kind) found.push(kind);
     // Nothing on this computer or in the request says what this click does.
-    else if (!item && step.effect !== "none") found.push("unknown");
+    else if (!item && action !== "right_click" && step.effect !== "none")
+      found.push("unknown");
   }
   if (action === "press") found.push(key(step, app, platform, item));
   if (action === "type") {

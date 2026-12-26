@@ -181,6 +181,77 @@ function choose(list, active) {
   if (list.includes(active)) return active;
   return list[0];
 }
+function atPlacement(rect, box) {
+  return (
+    rect &&
+    ["x", "y", "width", "height"].every((k) => Math.abs(rect[k] - box[k]) <= 20)
+  );
+}
+function fittedPlacement(op, work, measured) {
+  const box = placement(op, work);
+  if (
+    !measured ||
+    measured.width <= box.width ||
+    measured.width >= work.width - 20 ||
+    Math.abs(measured.height - work.height) > 20
+  )
+    return box;
+  return {
+    ...box,
+    width: measured.width,
+    x: op === "snap_left" ? work.x : work.x + work.width - measured.width,
+  };
+}
+// A background request must never activate a window, simulate a mouse drag,
+// restore a minimized app or pick one of several matching windows.
+async function backgroundWindow(op, window, check, delay = wait) {
+  const ensure = async () => {
+    await check();
+    if (!window.valid())
+      throw Error("Background window or foreground changed.");
+  };
+  await ensure();
+  if (op === "minimize_window") {
+    if (!window.minimized()) {
+      if (!window.minimize())
+        throw Error("Windows blocked background minimize.");
+      for (let i = 0; i < 10 && !window.minimized(); i++) {
+        await delay(60);
+        await ensure();
+      }
+    }
+    await ensure();
+    if (!window.minimized())
+      throw Error("Could not verify background minimize.");
+    return "Window minimized in the background";
+  }
+  if (
+    !["snap_left", "snap_right"].includes(op) ||
+    window.minimized() ||
+    window.maximized()
+  )
+    throw Error("Background positioning needs a normal, visible app window.");
+  const work = window.work();
+  let target = placement(op, work);
+  for (let pass = 0; pass < 2; pass++) {
+    await ensure();
+    if (window.minimized() || window.maximized() || !window.place(target))
+      break;
+    await delay(80);
+    await ensure();
+    const actual = window.read();
+    target = fittedPlacement(op, work, actual);
+    if (
+      atPlacement(actual, target) &&
+      !window.minimized() &&
+      !window.maximized()
+    )
+      return op === "snap_left"
+        ? "Background window on the left"
+        : "Background window on the right";
+  }
+  throw Error("Could not verify the background window position.");
+}
 function windowsBackend() {
   const koffi = require("koffi");
   const user = koffi.load("user32.dll");
@@ -207,6 +278,13 @@ function windowsBackend() {
   const pinPos = user.func(
     "int SetWindowPos(void *, intptr_t, int, int, int, int, uint32_t)",
   );
+  const tid = user.func(
+    "uint32_t GetWindowThreadProcessId(void *, _Out_ uint32_t *)",
+  );
+  const pid = (hwnd) => {
+    const out = [0];
+    return tid(hwnd, out) ? out[0] : 0;
+  };
   const readRect = (fn, hwnd, arg) => {
     const buf = Buffer.alloc(16);
     const ok = arg === undefined ? fn(hwnd, buf) : fn(hwnd, arg, buf, 16) === 0;
@@ -252,7 +330,7 @@ function windowsBackend() {
     }
     return matchesWindow({ exe, cls, title }, app);
   }
-  function select(app) {
+  function matchingWindows(app) {
     const found = [],
       seen = new Set();
     for (
@@ -263,7 +341,10 @@ function windowsBackend() {
       seen.add(h);
       if (matches(h, app)) found.push(h);
     }
-    return choose(found, active());
+    return found;
+  }
+  function select(app) {
+    return choose(matchingWindows(app), active());
   }
   const ops = {
     key(hwnd) {
@@ -313,7 +394,44 @@ function windowsBackend() {
       );
     },
   };
-  const run = (app, op, area) => {
+  const run = (app, op, area, background = false) => {
+    if (background) {
+      const front = active();
+      const candidates = matchingWindows(app);
+      const h = candidates[0];
+      if (!front || candidates.length !== 1 || front === h)
+        throw Error("Choose one uniquely named background app.");
+      const boundPid = pid(h);
+      return (check) =>
+        backgroundWindow(
+          op,
+          {
+            valid: () =>
+              boundPid &&
+              pid(h) === boundPid &&
+              active() === front &&
+              matches(h, app),
+            minimized: () => !!iconic(h),
+            maximized: () => !!zoomed(h),
+            minimize: () => show(h, 7),
+            work: () => area,
+            read: () => readRect(dwmRect, h, 9) || readRect(rect, h),
+            place: (box) => {
+              const b = invisibleBorder(h);
+              return place(
+                h,
+                null,
+                box.x - b.l,
+                box.y - b.t,
+                box.width + b.l + b.r,
+                box.height + b.t + b.b,
+                0x0014,
+              );
+            },
+          },
+          check,
+        );
+    }
     const h = select(app);
     return async (check) => {
       await check();
@@ -425,11 +543,18 @@ function win32WindowOps() {
   windows ??= windowsBackend();
   return windows.ops;
 }
-function planWindow(app, op, area, platform = process.platform) {
-  if (!Object.hasOwn(apps, app) || !operations.includes(op))
+function planWindow(
+  app,
+  op,
+  area,
+  platform = process.platform,
+  background = false,
+) {
+  if ((!Object.hasOwn(apps, app) && platform !== "win32") || !operations.includes(op))
     throw Error("Unsupported window command");
   if (platform === "win32")
-    return (windows ??= windowsBackend())(app, op, area);
+    return (windows ??= windowsBackend())(app, op, area, background);
+  if (background) throw Error("Background window control requires Windows.");
   if (platform !== "darwin")
     throw Error("Window commands require Windows or macOS.");
   return async (check) => {
@@ -469,6 +594,7 @@ module.exports = {
   apps,
   operations,
   placement,
+  backgroundWindow,
   choose,
   matchesWindow,
   planWindow,
