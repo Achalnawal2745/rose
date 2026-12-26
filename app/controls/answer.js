@@ -1,6 +1,7 @@
 // Hears “Allow” or the other button while a question is open. Speech becomes
 // text on this computer, even when a live model was listening before.
 const { Speech } = require("../speech");
+const { spokenStop } = require("../languages");
 
 const bare = (text) =>
   String(text)
@@ -15,7 +16,7 @@ const refusals = ["no", "cancel", "stop", "dont", "no thanks", "dont do it"];
 function spokenAnswer(text, { yes, no }) {
   const said = bare(text);
   if (!said) return null;
-  if ([bare(no), ...refusals].includes(said)) return false;
+  if ([bare(no), ...refusals].includes(said) || spokenStop(text)) return false;
   return said === bare(yes) || said === "allow" ? true : null;
 }
 

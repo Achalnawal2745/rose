@@ -621,7 +621,7 @@ Another app may own the shortcut. Rose then uses <kbd>Alt</kbd>+<kbd>Space</kbd>
 ### 🎙️ Voice, Wake Word & Audio
 - **Offline "Hey Rose" (Whistle 19 MB) + Rust WASAPI/VAD:** Auto-downloads and SHA-256 verifies the offline Whistle engine on Windows with adaptive voice activity detection, fuzzy wake matching, one-sentence wake commands (*"Hey Rose, open Chrome"*), and smart mic guards (pauses automatically when muted, locked, or fullscreen).
 - **Stereo Headset Fix & Quiet-Mic Boost:** Selects the stronger stereo channel cleanly instead of cancelling out-of-phase channels, retries busy microphones once, and warns if a mic is silent for 6 seconds.
-- **Test Microphone:** Built-in 6-second local mic level check in **Dashboard → Voice**.
+- **Test Microphone & 60+ Language Stop:** Built-in 6-second local mic level check in **Dashboard → Voice**, plus spoken `"Stop"` interruption recognized across 60+ languages.
 
 ### 🪟 Windows Control, Layout & Bar UX
 - **Top-Edge Auto-Hide Bar & Hidden-by-Default Dashboard:** Smooth top-edge auto-hide bar with a compact Dashboard opened on demand from **Bar Settings** or the tray icon.

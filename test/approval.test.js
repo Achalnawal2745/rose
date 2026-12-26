@@ -1,6 +1,8 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const { cost, named, needsHand } = require("../app/controls/cost");
+const { numberCommand } = require("../app/controls/numbers");
+const { spokenStop } = require("../app/languages");
 const { question, visible } = require("../app/controls/question");
 const { Answer, spokenAnswer } = require("../app/controls/answer");
 const { Guard } = require("../app/controls/guard");
@@ -534,4 +536,14 @@ test("Windows shell obfuscation and destructive commands always require run appr
     ),
     null,
   );
+});
+
+test("time/percentage clicks pass through and spokenStop matches across languages", () => {
+  for (const text of ["Click 10:30 AM.", "Click 2 p.m.", "Click 100%.", "click three dots"]) {
+    assert.equal(numberCommand(text), undefined, text);
+  }
+  assert.equal(spokenStop("stop"), true);
+  assert.equal(spokenStop("रुको"), true);
+  assert.equal(spokenStop("arrête"), true);
+  assert.equal(spokenStop("hello"), false);
 });
