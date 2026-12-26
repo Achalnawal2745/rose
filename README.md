@@ -626,11 +626,12 @@ Another app may own the shortcut. Rose then uses <kbd>Alt</kbd>+<kbd>Space</kbd>
 ### 🪟 Windows Control, Layout & Bar UX
 - **Top-Edge Auto-Hide Bar & Hidden-by-Default Dashboard:** Smooth top-edge auto-hide bar with a compact Dashboard opened on demand from **Bar Settings** or the tray icon.
 - **Dynamic Window Control + Background Snap/Minimize:** Control any open Windows app by name or title (without a fixed allowlist), restore minimized UWP apps (like Calculator) before maximizing, snap windows to **thirds / two-thirds**, **pin windows on top**, and **snap/minimize uniquely named background windows** without stealing focus.
-- **Standalone `meta` (Windows Key) Support:** Press `meta` to open the Start menu or use `meta+...` chords reliably.
+- **Swapped Mouse Buttons, `Escape` Settle & `meta` Key:** Respects left-handed swapped Windows mouse buttons, lets `Escape` reach apps/remappers cleanly before re-arming Stop, and supports standalone `meta` (Windows key) presses.
 
 ### 🎯 Vision, Reliability & Diagnostics
 - **Close-Up Zoom Inspection:** Request/response vision models can inspect a cropped region of dense screens and translate clicks accurately back to full-screen coordinates.
-- **Scroll Outcome Verification & Multi-Monitor Focus:** Verifies wheel scrolling actually moved pixels near the pointer, waits for the Windows focus helper on extended desktops, and bounds clipboard restoration checks.
+- **AI & Gemini Live Error Recovery:** Lets Gemini Live and chat models self-correct after invalid plans or empty replies instead of aborting mid-task.
+- **Scroll Outcome Verification, Multi-Monitor Focus & Crash-Safe Saves:** Verifies wheel scrolling moved pixels near the pointer, waits for the Windows focus helper on extended desktops, bounds clipboard restoration checks, and flushes settings, workflows, and downloads atomically to protect against crashes or power cuts.
 - **`check my computer` Diagnostics:** Type `check my computer` in the bar to run a quick local health check across Screen Capture, Display, Focus/UIA, Pointer, Voice, and Speech.
 
 ### 🛡️ Safety, Providers & Updates
