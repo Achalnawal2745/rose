@@ -204,6 +204,7 @@ const {
   reviewCount,
 } = require("./controls/review");
 const { paste } = require("./paste");
+const { saveFile } = require("./save-file");
 const { scrollCheck } = require("./controls/outcome");
 const { compositorDetail } = require("./controls/detail");
 const { validRegion } = require("./zoom");
@@ -738,7 +739,7 @@ async function checkForUpdates() {
   await updates.check();
 }
 function write(next) {
-  fs.writeFileSync(configPath, JSON.stringify(next), { mode: 0o600 });
+  saveFile(configPath, JSON.stringify(next));
   config = next;
 }
 // The text of a setting's window never decides more than that setting.
@@ -2741,6 +2742,9 @@ async function execute(
         if (sendEscape) globalShortcut.unregister("Escape");
         try {
           await ownKeys(() => driver.press(s.text, signal));
+          // A text expander or keyboard remapper looks at each key first and
+          // passes it on a moment later; wait before re-arming Escape.
+          if (sendEscape) await delay(150);
         } finally {
           if (sendEscape && token === epoch && (busy || voice)) watchEscape();
         }
@@ -3884,7 +3888,7 @@ else
             return null;
           }
         },
-        save: (token) => fs.writeFileSync(file, token, { mode: 0o600 }),
+        save: (token) => saveFile(file, token),
       };
       // GNOME has its own stop button. Stop listening too, not just sharing.
       driver.portal.ended = (message) => {

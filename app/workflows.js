@@ -1,6 +1,7 @@
 const fs = require("node:fs");
 const path = require("node:path");
 const { randomUUID } = require("node:crypto");
+const { saveFile } = require("./save-file");
 const { setTimeout: delay } = require("node:timers/promises");
 const {
   local,
@@ -93,16 +94,7 @@ function bind({ steps, fields }, argument, single) {
 }
 
 function save(file, workflows) {
-  const next = file + "." + randomUUID();
-  try {
-    fs.writeFileSync(next, JSON.stringify(workflows), {
-      mode: 0o600,
-      flag: "wx",
-    });
-    fs.renameSync(next, file);
-  } finally {
-    fs.rmSync(next, { force: true });
-  }
+  saveFile(file, JSON.stringify(workflows));
 }
 
 // Check during a pause as well as at its boundaries. Keep the original

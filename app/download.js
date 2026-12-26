@@ -1,6 +1,7 @@
 const { createHash } = require("node:crypto");
 const fs = require("node:fs");
 const path = require("node:path");
+const { flush } = require("./save-file");
 
 class DownloadError extends Error {
   constructor(kind) {
@@ -78,6 +79,9 @@ async function download(
     fs.rmSync(part, { force: true });
     throw new DownloadError("changed");
   }
+  await flush(part).catch((error) => {
+    throw new DownloadError(error.code === "ENOSPC" ? "space" : "failed");
+  });
   fs.renameSync(part, file);
   return file;
 }

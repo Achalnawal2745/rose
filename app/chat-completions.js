@@ -2,7 +2,7 @@ const { conversation } = require("./conversation");
 const { Speech, noTranscript } = require("./speech");
 const { readMessage, IncompleteResponseError } = require("./chat-stream");
 const { instructions } = require("./realtime");
-const { tool, validate, LocalCommands } = require("./commands");
+const { tool, validate, LocalCommands, InvalidPlan, maxSteps } = require("./commands");
 const { View, desktopTool } = require("./zoom");
 
 // This check only adds a hint to the displayed answer. Some gateways leave
@@ -136,10 +136,10 @@ class ChatCompletions {
         : { type: "text", text };
       const seen = new Set();
       const view = new View(this);
-      let box;
+      let box, correctionRound, acted = false;
       for (let i = 0; i < 20; i++) {
-        this.arm();
-        if (!dialogue) {
+        if (i !== correctionRound) this.arm();
+        if (!dialogue && i !== correctionRound) {
           this.status("Looking…");
           const shot = await view.read(() => !turn.signal.aborted, box);
           if (turn.signal.aborted) return;
@@ -183,25 +183,72 @@ class ChatCompletions {
             }[res.status] ||
               label + " returned " + res.status + ". Check model availability.",
           );
-        const message = await this.read(
-          res,
-          requestSignal,
-          (partial) => {
-            if (!turn.signal.aborted) this.status(partial);
-          },
-          label,
-        );
-        if (turn.signal.aborted) return;
-        if (!message) throw Error("No response from " + label + ".");
-        if (!message.tool_calls?.length) {
-          if (typeof message.content !== "string" || !message.content.trim())
-            throw Error("No answer from this model.");
+        let message, call, answer, next;
+        try {
+          message = await this.read(
+            res,
+            requestSignal,
+            (partial) => {
+              if (!turn.signal.aborted) this.status(partial);
+            },
+            label,
+          );
+          if (turn.signal.aborted) return;
+          if (!message) throw Error("No response from " + label + ".");
+          if (message.tool_calls?.length) {
+            if (
+              dialogue ||
+              message.tool_calls.length !== 1 ||
+              !message.tool_calls[0]?.id ||
+              message.tool_calls[0].function?.name !== tool.name
+            )
+              throw Error("Unsupported tool request.");
+            call = message.tool_calls[0];
+            if (typeof call.id !== "string" || seen.has(call.id))
+              throw Error("Paused · Duplicate tool request.");
+            let parsed;
+            try {
+              parsed = JSON.parse(call.function.arguments);
+            } catch {
+              throw Error("Invalid tool arguments from " + label + ".");
+            }
+            next = view.resolve(parsed?.steps);
+            seen.add(call.id);
+          } else {
+            const { content } = message;
+            answer = typeof content === "string" && content.trim() && content;
+            if (!answer && acted && i !== correctionRound) answer = "Done";
+            if (!answer)
+              throw new InvalidPlan(
+                "No answer from this model.",
+                "Answer in text or call desktop.",
+              );
+          }
+        } catch (error) {
+          if (
+            turn.signal.aborted ||
+            dialogue ||
+            i === correctionRound ||
+            !(error instanceof InvalidPlan)
+          )
+            throw error;
+          correctionRound = i + 1;
+          const size = box ? "one step" : `1 to ${maxSteps} steps`;
+          const reason = error.hint
+            ? ` ${error.message.replace(/\.$/, "")}. ${error.hint}`
+            : "";
+          messages.at(-1).content.push({
+            type: "text",
+            text: `Nothing ran in your last call.${reason} Do not repeat earlier actions. Send a steps array with ${size} in the next desktop call, or answer in text if no action is needed.`,
+          });
+          continue;
+        }
+        if (answer) {
           this.history = [
             ...this.history,
             { role: "user", content: text || "Previous spoken request" },
-            { role: "assistant", content: message.content },
+            { role: "assistant", content: answer },
           ].slice(-8);
-          let answer = message.content;
           if (!dialogue && desktopAsText(answer)) {
             const hint =
               "These steps came back as text and didn’t run. Choose a model that supports native tool calls.";
@@ -210,29 +257,12 @@ class ChatCompletions {
           this.done(answer);
           return;
         }
-        if (
-          dialogue ||
-          message.tool_calls.length !== 1 ||
-          !message.tool_calls[0]?.id ||
-          message.tool_calls[0].function?.name !== tool.name
-        )
-          throw Error("Unsupported tool request.");
-        const call = message.tool_calls[0];
-        if (typeof call.id !== "string" || seen.has(call.id))
-          throw Error("Paused · Duplicate tool request.");
-        seen.add(call.id);
-        let parsed;
-        try {
-          parsed = JSON.parse(call.function.arguments);
-        } catch {
-          throw Error("Invalid tool arguments from " + label + ".");
-        }
-        const next = view.resolve(parsed?.steps);
         box = next.box;
         const result = box
           ? "Read only. No input sent."
           : await view.act(next.steps);
         if (turn.signal.aborted) return;
+        if (!box) acted = true;
         messages.at(-1).content.splice(1);
         messages.push(message, {
           role: "tool",

@@ -515,9 +515,26 @@ const tool = {
     },
   },
 };
+class InvalidPlan extends Error {
+  constructor(message, hint = "") {
+    super(message);
+    this.hint = hint;
+  }
+}
+const planAgain = ({ message, hint }) =>
+  [
+    `Nothing ran. ${message.replace(/\.$/, "")}.`,
+    hint,
+    "Do not repeat earlier actions. Send a corrected plan in a new desktop call, or answer if no action is needed.",
+  ]
+    .filter(Boolean)
+    .join(" ");
 function validate(steps) {
   if (!Array.isArray(steps) || !steps.length || steps.length > maxSteps)
-    throw Error(`Expected 1–${maxSteps} actions`);
+    throw new InvalidPlan(
+      `Expected 1–${maxSteps} actions`,
+      `Send 1 to ${maxSteps} steps in steps.`,
+    );
   for (const s of steps) {
     // "calculate" never comes from the model's tool list, only from local
     // commands. Its expression is parsed again here and before it runs.
@@ -713,6 +730,8 @@ module.exports = {
   programs,
   folders,
   validate,
+  InvalidPlan,
+  planAgain,
   overlayActions,
   tool,
   maxSteps,

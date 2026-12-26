@@ -1,7 +1,7 @@
 const WebSocket = require("ws");
 const { isDeepStrictEqual } = require("node:util");
 const { setTimeout: delay } = require("node:timers/promises");
-const { validate, local } = require("./commands");
+const { validate, local, InvalidPlan, planAgain } = require("./commands");
 const { matchLabel, readWords } = require("./pointing");
 const { isLoud } = require("./speech");
 const { google, router } = require("./gemini-wire");
@@ -474,10 +474,11 @@ class Gemini {
       if (this.streaming && !turn.rounds && !reply && !turn.audible) {
         if (this.missed) this.missed();
         else this.done("Didn’t catch that. Try again?");
-      } else
+      } else if (reply || !turn.corrected)
         this.done(
           reply || (turn.audible && !turn.rounds ? "Voice reply" : "Done"),
         );
+      else this.done("Paused. Ask to continue.");
       this.renewIfIdle();
     }
   }
@@ -519,6 +520,7 @@ class Gemini {
       return;
     }
     const ids = new Set();
+    let wrong;
     const batches = calls.map((c) => {
       if (
         c.name !== "desktop" ||
@@ -541,7 +543,13 @@ class Gemini {
         /^alt\s*\+\s*f4$/i.test(steps[0].text)
       )
         return validate([turn.builtin]);
-      return validate(c.args?.steps);
+      try {
+        return validate(c.args?.steps);
+      } catch (e) {
+        if (single || turn.corrected || !(e instanceof InvalidPlan)) throw e;
+        wrong ??= e;
+        return [];
+      }
     });
     if (!this.screen.previous && this.streaming && this.screen.reading) {
       await this.screen.reading;
@@ -585,6 +593,7 @@ class Gemini {
     // Live providers can retry an action with a new call ID before the
     // updated screen arrives. Don't apply an identical input twice.
     const repeat =
+      !wrong &&
       batches.flat().some((s) => s.action !== "wait") &&
       isDeepStrictEqual(turn.previous, batches);
     if (repeat && turn.skipped) {
@@ -594,8 +603,11 @@ class Gemini {
       this.renewIfIdle();
       return;
     }
-    turn.previous = batches;
-    turn.skipped = repeat;
+    turn.corrected = !!wrong;
+    if (!wrong) {
+      turn.previous = batches;
+      turn.skipped = repeat;
+    }
     turn.pending = ids;
     turn.toolTurn = this.direct;
     turn.rounds += calls.length;
@@ -621,7 +633,7 @@ class Gemini {
           });
           continue;
         }
-        const skip = repeat || (i > 0 && single);
+        const skip = wrong || repeat || (i > 0 && single);
         let input = steps;
         if (!skip && turn.target && turn.reading) {
           const point = await turn.reading;
@@ -631,9 +643,11 @@ class Gemini {
               { action: "label", text: turn.target, ...point },
             ]);
         }
-        const output = skip
-          ? "This action already ran. The duplicate was skipped. Stop and wait for a new request."
-          : await this.act(input);
+        const output = wrong
+          ? planAgain(wrong)
+          : skip
+            ? "This action already ran. The duplicate was skipped. Stop and wait for a new request."
+            : await this.act(input);
         const missed =
           typeof output === "string" && output.includes(missedClick);
         // A moved button can have the same label on the refreshed screen.

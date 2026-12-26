@@ -7,6 +7,7 @@ const { pipeline } = require("node:stream/promises");
 const { Writable } = require("node:stream");
 const { createGunzip } = require("node:zlib");
 const { download, DownloadError } = require("./download");
+const { flush } = require("./save-file");
 
 const version = "0.178.0";
 const builds = {
@@ -121,7 +122,10 @@ async function extractAll(archive, files) {
     for (const [, output] of files) fs.rmSync(output + ".new", { force: true });
     throw new DownloadError("changed");
   }
-  for (const [, output] of files) fs.renameSync(output + ".new", output);
+  for (const [, output] of files) {
+    await flush(output + ".new").catch(() => {});
+    fs.renameSync(output + ".new", output);
+  }
 }
 const extract = (archive, name, output) =>
   extractAll(archive, [[name, output]]);
