@@ -144,8 +144,10 @@ function loadBar(options = {}) {
     closeSettings() {},
     openSettings() {},
   };
-  const source = fs.readFileSync(path.join(__dirname, "../app/bar.js"), "utf8");
-  vm.runInNewContext(source, sandbox, { filename: "bar.js" });
+  for (const name of ["mic-input.js", "bar.js"]) {
+    const source = fs.readFileSync(path.join(__dirname, "../app", name), "utf8");
+    vm.runInNewContext(source, sandbox, { filename: name });
+  }
   const text = (node) =>
     typeof node === "string"
       ? node

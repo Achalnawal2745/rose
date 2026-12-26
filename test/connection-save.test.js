@@ -35,6 +35,7 @@ function session(initial = {}) {
       },
     },
     "node:fs": { writeFileSync: (_, data) => writes.push(JSON.parse(data)) },
+    "./save-file": { saveFile: (_, data) => writes.push(JSON.parse(data)) },
   };
   const filename = require.resolve("../app/main");
   const load = createRequire(filename);

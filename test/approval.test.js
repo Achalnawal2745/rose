@@ -523,4 +523,15 @@ test("Windows shell obfuscation and destructive commands always require run appr
       safe,
     );
   }
+  assert.equal(
+    cost({ action: "type", text: "first line\nsecond line" }, { app: notepad }),
+    null,
+  );
+  assert.equal(
+    cost(
+      { action: "type", text: "https://example.com\n", target: "Address and search bar" },
+      { app: { id: "chrome.exe", name: "Google Chrome" } },
+    ),
+    null,
+  );
 });

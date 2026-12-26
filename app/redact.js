@@ -17,7 +17,7 @@ const PATTERNS = [
   ],
   [
     new RegExp(
-      `(authorization\\"?\\s*[:=]\\s*\\"?)(?!\\s*(?:(?:Bearer|Basic)|${AUTH_SCHEMES})\\b)[^\\r\\n"']+`,
+      `(authorization["']?\\s*[:=]\\s*["']?)(?!\\s*["']?\\s*(?:(?:Bearer|Basic)|${AUTH_SCHEMES})\\b)[^\\r\\n"']+`,
       "gi",
     ),
     "$1" + MARK,

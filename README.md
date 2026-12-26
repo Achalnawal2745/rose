@@ -635,7 +635,7 @@ Another app may own the shortcut. Rose then uses <kbd>Alt</kbd>+<kbd>Space</kbd>
 - **`check my computer` Diagnostics:** Type `check my computer` in the bar to run a quick local health check across Screen Capture, Display, Focus/UIA, Pointer, Voice, and Speech.
 
 ### 🛡️ Safety, Providers & Updates
-- **Hindi/Hinglish Safety Keywords & Web-Chat `Enter` Guard:** Detects Hindi/Hinglish pay, delete, send, and permission phrases, and guards `Enter` in browser web chats (WhatsApp, Telegram, Discord, Slack, Teams, etc.).
+- **Hindi/Hinglish Safety Keywords & Web-Chat `Enter` Guard:** Detects Hindi/Hinglish pay, delete, send, and permission phrases, guards `Enter` in browser web chats (WhatsApp, Telegram, Discord, Slack, Teams, etc.), avoids needless confirmations when typing lines in editors or search/address bars, and scrubs quoted auth tokens from logs and errors.
 - **AI/ML API Provider:** Added `aimlapi.com` (`AIMLAPI`) alongside OpenAI, Google Gemini, OpenRouter, Vercel AI Gateway, DeepSeek, TrustedRouter, Ollama, LM Studio, and MiniCPM.
 - **Windows Auto-Updater Fix:** Allows unsigned Windows installer updates (`verifyUpdateCodeSignature: false`), opens the release page for portable ZIP installs, and logs updater diagnostics.
 

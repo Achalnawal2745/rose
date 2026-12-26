@@ -204,6 +204,8 @@ const webChats =
   /whatsapp|telegram|messenger|slack|discord|microsoft teams|google chat|wechat|signal|instagram|linkedin|direct messages?/i;
 const browsers =
   /^(?:chrome|msedge|firefox|brave|opera|vivaldi|arc|iexplore)(?:\.exe)?$|com\.google\.chrome|com\.microsoft\.edgemac|org\.mozilla\.firefox|com\.apple\.safari|com\.brave\.browser|company\.thebrowser\.browser/i;
+const editors =
+  /^(?:notepad|wordpad|winword|obsidian|sublime_text)(?:\.exe)?$|com\.apple\.textedit/i;
 
 // Return and Space press whatever is focused, so they need to know where.
 function submits(step, app, item) {
@@ -214,6 +216,11 @@ function submits(step, app, item) {
   const boxName = String(item?.name || step?.target || "");
   if (boxName && !lookupField.test(boxName) && messageField.test(boxName))
     return "send";
+  if (
+    step.action === "type" &&
+    (editors.test(app.id) || (lookupField.test(boxName) && !messageField.test(boxName)))
+  )
+    return null;
   return step.effect === "none" ? null : "unknown";
 }
 function key(step, app, platform, item) {
