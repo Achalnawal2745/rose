@@ -586,10 +586,9 @@ Windows draws it whenever an app captures the screen. Rose keeps one capture ses
 
 <br />
 
-1. Open **Windows Settings → Privacy & security → Speech** and turn **On** **Online speech recognition**, **or** install an **English** Speech pack under **Settings → Time & language → Speech**.
-2. Allow microphone access for desktop apps under **Settings → Privacy & security → Microphone** and make sure your mic is the default input device.
-3. In Rose, click **Enable “Hey Rose” → Allow** (choose **Start AI voice after wake** if you want full AI commands after saying *"Hey Rose"*).
-4. Still blocked? Double-tap <kbd>Space</kbd> (with **Use Space shortcuts** enabled) to start voice directly without Windows Speech, or check `%AppData%\Rose\logs\rose.log` for speech details.
+1. Open the Rose Dashboard (**Bar Settings → Open Dashboard → Voice**) and click **Enable “Hey Rose”** — on Windows, Rose automatically downloads and SHA-256 verifies the **19 MB offline Whistle speech engine** (no Windows Speech pack or Online Speech Privacy toggle needed).
+2. Click **Test microphone** in the **Voice** tab to verify your mic picks up clear audio for 6 seconds locally.
+3. Still not hearing? Type **`check my computer`** in the bar to run self-diagnostics, double-tap <kbd>Space</kbd> (with **Use Space shortcuts** enabled) to start voice directly, or check `%AppData%\Rose\logs\rose.log`.
 
 </details>
 
@@ -610,6 +609,34 @@ Check **Settings → Ask before**. A pause mid-task usually means you switched a
 Another app may own the shortcut. Rose then uses <kbd>Alt</kbd>+<kbd>Space</kbd> or <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>Space</kbd>, and you can choose another shortcut in **Settings**.
 
 </details>
+
+<p align="right"><a href="#top">⬆️ Back to top</a></p>
+
+---
+
+<a id="whats-new"></a>
+
+## 🆕 What’s New (v0.5.2 – Latest)
+
+### 🎙️ Voice, Wake Word & Audio
+- **Offline "Hey Rose" (Whistle 19 MB) + Rust WASAPI/VAD:** Auto-downloads and SHA-256 verifies the offline Whistle engine on Windows with adaptive voice activity detection, fuzzy wake matching, one-sentence wake commands (*"Hey Rose, open Chrome"*), and smart mic guards (pauses automatically when muted, locked, or fullscreen).
+- **Stereo Headset Fix & Quiet-Mic Boost:** Selects the stronger stereo channel cleanly instead of cancelling out-of-phase channels, retries busy microphones once, and warns if a mic is silent for 6 seconds.
+- **Test Microphone:** Built-in 6-second local mic level check in **Dashboard → Voice**.
+
+### 🪟 Windows Control, Layout & Bar UX
+- **Top-Edge Auto-Hide Bar & Hidden-by-Default Dashboard:** Smooth top-edge auto-hide bar with a compact Dashboard opened on demand from **Bar Settings** or the tray icon.
+- **Dynamic Window Control + Background Snap/Minimize:** Control any open Windows app by name or title (without a fixed allowlist), restore minimized UWP apps (like Calculator) before maximizing, snap windows to **thirds / two-thirds**, **pin windows on top**, and **snap/minimize uniquely named background windows** without stealing focus.
+- **Standalone `meta` (Windows Key) Support:** Press `meta` to open the Start menu or use `meta+...` chords reliably.
+
+### 🎯 Vision, Reliability & Diagnostics
+- **Close-Up Zoom Inspection:** Request/response vision models can inspect a cropped region of dense screens and translate clicks accurately back to full-screen coordinates.
+- **Scroll Outcome Verification & Multi-Monitor Focus:** Verifies wheel scrolling actually moved pixels near the pointer, waits for the Windows focus helper on extended desktops, and bounds clipboard restoration checks.
+- **`check my computer` Diagnostics:** Type `check my computer` in the bar to run a quick local health check across Screen Capture, Display, Focus/UIA, Pointer, Voice, and Speech.
+
+### 🛡️ Safety, Providers & Updates
+- **Hindi/Hinglish Safety Keywords & Web-Chat `Enter` Guard:** Detects Hindi/Hinglish pay, delete, send, and permission phrases, and guards `Enter` in browser web chats (WhatsApp, Telegram, Discord, Slack, Teams, etc.).
+- **AI/ML API Provider:** Added `aimlapi.com` (`AIMLAPI`) alongside OpenAI, Google Gemini, OpenRouter, Vercel AI Gateway, DeepSeek, TrustedRouter, Ollama, LM Studio, and MiniCPM.
+- **Windows Auto-Updater Fix:** Allows unsigned Windows installer updates (`verifyUpdateCodeSignature: false`), opens the release page for portable ZIP installs, and logs updater diagnostics.
 
 <p align="right"><a href="#top">⬆️ Back to top</a></p>
 
