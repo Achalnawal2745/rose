@@ -14,6 +14,8 @@ const uncertain =
   "No visible change. Inspect the next image. Do not repeat this input or assume it worked.";
 const uncertainClick =
   "No visible change near the click. Inspect the new image for effects elsewhere. Do not repeat the click or assume it worked.";
+const nearby =
+  "The window changed, but not near the click. Check in the new image whether the click did that before you decide what comes next.";
 const elsewhere =
   "Something else may have the keyboard now. Inspect the new image before continuing.";
 const changed =
@@ -155,6 +157,7 @@ const left = (from, to) =>
   !!to &&
   (from.window !== to.window ||
     (!!from.field && !!to.field && from.field.id !== to.field.id));
+const sameWindow = (from, to) => !!from && !!to && from.window === to.window;
 // A spreadsheet edits a cell in a box of its own, right on top of the cell.
 const elsewhereNow = (from, to) =>
   left(from, to) &&
@@ -168,6 +171,7 @@ class Guard {
     read,
     approve,
     patchMatches,
+    smallChange = () => false,
     scrollChanged,
     showLabel,
     delay = wait,
@@ -184,6 +188,7 @@ class Guard {
       read,
       approve,
       patchMatches,
+      smallChange,
       scrollChanged,
       showLabel,
       delay,
@@ -921,7 +926,9 @@ class Guard {
       !more && (step.action === "press" || step.action.includes("click"));
     const turned = () => !this.patchMatches(earlier, frame, { action: "wait" });
     let at = null,
-      waiting = false;
+      waiting = false,
+      quiet = 0,
+      previous = earlier;
     if (
       settle &&
       (looking || (local ? arrived || !same : opening || (!same && compared)))
@@ -950,12 +957,12 @@ class Guard {
             : [4, 800];
       const until = performance.now() + limit;
       at = await this.focused();
-      let quiet = 0,
-        moved = looking && turned();
+      let moved = looking && turned();
       for (let i = 0; i < rounds; i++) {
         await this.delay(100);
         const last = frame,
           from = at;
+        previous = last;
         [frame, at] = await Promise.all([next(), this.focused()]);
         same &&= unchanged(frame);
         moved ||= looking && turned();
@@ -982,6 +989,21 @@ class Guard {
       }
     }
     const sent = same && local && arrived;
+    const whole = overlap(at?.frame, everything);
+    const spared = hand?.there ? null : step;
+    const shows = () =>
+      !this.patchMatches(earlier, frame, { action: "wait" }, whole) ||
+      (this.smallChange(earlier, frame, whole, spared) &&
+        !this.smallChange(previous, frame, whole, spared));
+    const beside =
+      sent &&
+      !more &&
+      quiet > 1 &&
+      (!step.effect || step.effect === "none") &&
+      !this.strayed &&
+      !!whole &&
+      sameWindow((await observation.focus) ?? {}, at) &&
+      shows();
     // What follows would go to the wrong place if the old window still has the
     // keys after opening an app, or another box after typing. Look again first.
     // So would they after the person clicked something meanwhile.
@@ -1000,8 +1022,10 @@ class Guard {
     this.lost = lost;
     this.unseen = same && !sent;
     this.unverified = this.unseen || lost;
-    this.unverifiedClick = this.unverified && local;
-    this.retry = same ? this.attempt : null;
+    this.unverifiedClick =
+      (this.unverified && local) ||
+      (sent && !more && !beside && (frame === earlier || !turned()));
+    this.retry = same && !beside ? this.attempt : null;
     this.cached = { frame, hands, at: performance.now() };
     // Another complete call can arrive in this same model response.
     // Keep its baseline, but never reuse the previous control identities.
@@ -1011,7 +1035,7 @@ class Guard {
     if (at) this.sights.set(frame, Promise.resolve(at));
     if (lost && (clicked || !same))
       return elsewhere + " Remaining actions were skipped.";
-    if (sent) return uncertainClick;
+    if (sent) return beside ? nearby : uncertainClick;
     return this.unverified
       ? (local ? uncertainClick : uncertain) +
           (more ? " Remaining actions were skipped." : "")

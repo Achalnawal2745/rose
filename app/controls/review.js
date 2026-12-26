@@ -107,6 +107,60 @@ function patchMatches(old, current, step, ignore = [], area) {
   return true;
 }
 
+const besideArea = { width: 360, height: 108 };
+function around({ width, height }, { x, y }, patch) {
+  const w = Math.min(patch.width, width),
+    h = Math.min(patch.height, height);
+  const at = (middle, length, most) =>
+    Math.min(most - length, Math.max(0, Math.round(middle - length / 2)));
+  return {
+    x: at((x * width) / 1000, w, width),
+    y: at((y * height) / 1000, h, height),
+    width: w,
+    height: h,
+  };
+}
+// Whether anything there changed that patchMatches lets through, such as one
+// digit in the display of a calculator. A blinking cursor doesn't count. With
+// `except`, nor does what's around that click, where a button can light up.
+function smallChange(old, current, area, except) {
+  if (!old || !current || old === current) return false;
+  const step = { action: "wait" };
+  const a = region(old, step, null, area),
+    b = region(current, step, null, area);
+  const { width, height } = a.getSize(),
+    other = b.getSize();
+  if (width !== other.width || height !== other.height) return false;
+  const full = nativeImage.createFromDataURL(old).getSize();
+  const left = area ? Math.max(0, Math.floor((area.x * full.width) / 1000) - edge) : 0;
+  const top = area ? Math.max(0, Math.floor((area.y * full.height) / 1000) - edge) : 0;
+  const own =
+    except && Number.isFinite(except.x) && Number.isFinite(except.y)
+      ? around(full, except, besideArea)
+      : null;
+  const spared = (x, y) =>
+    x >= own.x && y >= own.y && x < own.x + own.width && y < own.y + own.height;
+  const first = a.toBitmap(),
+    second = b.toBitmap();
+  const columns = new Set(),
+    rows = new Set();
+  for (let i = 0; i < first.length; i += 4) {
+    if (
+      Math.abs(first[i] - second[i]) +
+        Math.abs(first[i + 1] - second[i + 1]) +
+        Math.abs(first[i + 2] - second[i + 2]) <=
+      84
+    )
+      continue;
+    const x = (i / 4) % width,
+      y = Math.floor(i / 4 / width);
+    if (own && spared(left + x, top + y)) continue;
+    columns.add(x);
+    rows.add(y);
+  }
+  return columns.size > 3 && rows.size > 1 && columns.size * 4 >= rows.size;
+}
+
 let pending,
   counter = 0;
 const shortcut = "CommandOrControl+Shift+Enter";
@@ -320,6 +374,7 @@ function approve(
 module.exports = {
   approve,
   patchMatches,
+  smallChange,
   reviewing: () => !!pending,
   reviewCount: () => counter,
 };

@@ -631,12 +631,13 @@ Another app may own the shortcut. Rose then uses <kbd>Alt</kbd>+<kbd>Space</kbd>
 ### 🎯 Vision, Reliability & Diagnostics
 - **Close-Up Zoom Inspection:** Request/response vision models can inspect a cropped region of dense screens and translate clicks accurately back to full-screen coordinates.
 - **AI & Gemini Live Error Recovery:** Lets Gemini Live and chat models self-correct after invalid plans or empty replies instead of aborting mid-task.
-- **Scroll Outcome Verification, Multi-Monitor Focus & Crash-Safe Saves:** Verifies wheel scrolling moved pixels near the pointer, waits for the Windows focus helper on extended desktops, bounds clipboard restoration checks, and flushes settings, workflows, and downloads atomically to protect against crashes or power cuts.
-- **`check my computer` Diagnostics:** Type `check my computer` in the bar to run a quick local health check across Screen Capture, Display, Focus/UIA, Pointer, Voice, and Speech.
+- **Scroll Outcome Verification, Click-Effect-Elsewhere Detection, Multi-Monitor Focus & Crash-Safe Saves:** Verifies wheel scrolling moved pixels near the pointer, recognizes clicks whose visual effect appears elsewhere in the same window (such as calendar arrows or single-digit updates in Calculator), waits for the Windows focus helper on extended desktops, bounds clipboard restoration checks, and flushes settings, workflows, and downloads atomically to protect against crashes or power cuts.
+- **`check my computer` Diagnostics & `"use this window"` Lock:** Type `check my computer` in the bar to run a local health check across Screen Capture, Display, Focus/UIA, Pointer, Voice, and Speech, or type `use this window` to toggle locking Rose to the currently focused window.
 
 ### 🛡️ Safety, Providers & Updates
 - **Hindi/Hinglish Safety Keywords & Web-Chat `Enter` Guard:** Detects Hindi/Hinglish pay, delete, send, and permission phrases, guards `Enter` in browser web chats (WhatsApp, Telegram, Discord, Slack, Teams, etc.), avoids needless confirmations when typing lines in editors or search/address bars, and scrubs quoted auth tokens from logs and errors.
 - **AI/ML API Provider:** Added `aimlapi.com` (`AIMLAPI`) alongside OpenAI, Google Gemini, OpenRouter, Vercel AI Gateway, DeepSeek, TrustedRouter, Ollama, LM Studio, and MiniCPM.
+- **System Proxy Support:** Automatically follows your OS/Electron proxy settings for both HTTPS API requests and live WebSocket connections (`Gemini Live` / `OpenAI Realtime`).
 - **Windows Auto-Updater Fix:** Allows unsigned Windows installer updates (`verifyUpdateCodeSignature: false`), opens the release page for portable ZIP installs, and logs updater diagnostics.
 
 <p align="right"><a href="#top">⬆️ Back to top</a></p>

@@ -56,7 +56,8 @@ function numberCommand(input, active = false, language) {
   const value = match[1].replaceAll("-", " ");
   const index = selection(value, words);
   if (index) return index;
-  if (!active && names(value)) return undefined;
+  if (!active && !/^click number\b/.test(text) && names(value))
+    return undefined;
   if (
     active ||
     /^click (?:number\b|[+\-#]?\d|(?:fifty|sixty|seventy|eighty|ninety)\b)/.test(

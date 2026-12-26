@@ -200,9 +200,11 @@ const { isWorkflow, managesWorkflows, workflow } = require("./workflows");
 const {
   approve,
   patchMatches,
+  smallChange,
   reviewing,
   reviewCount,
 } = require("./controls/review");
+const { followSystemProxy, followProxy } = require("./proxy");
 const { paste } = require("./paste");
 const { saveFile } = require("./save-file");
 const { scrollCheck } = require("./controls/outcome");
@@ -480,6 +482,7 @@ const apiKey = () => readKey(provider(), config, safeStorage, providerEnv);
 const guard = new Guard({
   access: platformAccess(),
   scrollChanged: scrollCheck(nativeImage),
+  smallChange,
   multiple,
   bounds: () => {
     if (
@@ -3461,7 +3464,28 @@ ipcMain.on("command", (event, input) => {
 });
 async function submitBar(input) {
   if (hub && (await hub.web(input))) return;
-  if (desktopCommand(input) === "check") {
+  const cmd = desktopCommand(input);
+  if (cmd === "window") {
+    if (config.privateApp) {
+      change("privateApp", "");
+      finish("Unlocked privacy app lock.");
+      return;
+    }
+    const front = frontApp();
+    const target = front?.name || front?.id || "";
+    if (!target) {
+      finish("Focus a window first, then type “use this window”.");
+      return;
+    }
+    change("privateApp", target);
+    finish("Locked to " + target + ".");
+    return;
+  }
+  if (cmd === "invalid") {
+    finish("Type “check my computer” or “use this window” by itself.");
+    return;
+  }
+  if (cmd === "check") {
     status("Checking computer…");
     const report = await computerCheck({
       signal: guard.signal,
@@ -3871,6 +3895,10 @@ else
   app.whenReady().then(() => {
     logger.init(path.join(app.getPath("userData"), "logs"));
     appNotes.init(path.join(app.getPath("userData"), "app-notes.json"));
+    followSystemProxy(session.defaultSession);
+    const refreshProxy = () => followProxy(provider());
+    refreshProxy();
+    app.on("browser-window-focus", refreshProxy);
     logger.info(
       "startup",
       `version=${app.getVersion()} platform=${process.platform} nativeUIA=${!!require("./controls/windows").nativeHelperPath()}`,
