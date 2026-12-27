@@ -2,6 +2,7 @@ const { createHash } = require("node:crypto");
 const fs = require("node:fs");
 const path = require("node:path");
 const { flush } = require("./save-file");
+const { untrusted } = require("./certificates");
 
 class DownloadError extends Error {
   constructor(kind) {
@@ -65,6 +66,7 @@ async function download(
     } catch (error) {
       if (signal?.aborted) throw new DownloadError("cancelled");
       if (error instanceof DownloadError) throw error;
+      if (untrusted(error.cause?.code)) throw new DownloadError("certificate");
       throw new DownloadError(error.code === "ENOSPC" ? "space" : "stopped");
     } finally {
       clearTimeout(timer);
