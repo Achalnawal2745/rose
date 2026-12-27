@@ -3,6 +3,15 @@
 const { tool } = require("./commands");
 const { instructions } = require("./realtime");
 
+const usedUp = (reason) =>
+  /\b(?:402|429)\b|quota|rate.?limit|exhausted|credits/i.test(reason);
+const failure = (error) => ({
+  error: true,
+  limit: usedUp(
+    [error?.code, error?.status, error?.type, error?.message].join(" "),
+  ),
+});
+
 function prompt(preferences) {
   return (
     instructions +
@@ -109,7 +118,7 @@ function google(key, model, preferences) {
         calls: e.toolCall?.functionCalls,
         done:
           content?.turnComplete && content.interactionStatus !== "IN_PROGRESS",
-        error: !!e.error,
+        ...(e.error && failure(e.error)),
       };
     },
   };
@@ -177,7 +186,8 @@ function router(key, model, preferences) {
           return { delta: e.delta };
         case "response.done": {
           if (e.response.status === "cancelled") return { interrupted: true };
-          if (e.response.status !== "completed") return { error: true };
+          if (e.response.status !== "completed")
+            return failure(e.response.status_details?.error);
           const calls = e.response.output?.filter(
             (i) => i.type === "function_call",
           );
@@ -191,7 +201,7 @@ function router(key, model, preferences) {
           };
         }
         case "error":
-          return { error: true };
+          return failure(e.error);
         case "openrouter.session.cost":
           return { cost: e.cost_dollars };
         default:
@@ -200,4 +210,4 @@ function router(key, model, preferences) {
     },
   };
 }
-module.exports = { google, router };
+module.exports = { google, router, usedUp };

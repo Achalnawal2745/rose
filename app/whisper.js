@@ -2,6 +2,7 @@ const childProcess = require("node:child_process");
 const { randomBytes } = require("node:crypto");
 const { existsSync } = require("node:fs");
 const { createServer } = require("node:net");
+const os = require("node:os");
 const { join } = require("node:path");
 const { setTimeout: delay } = require("node:timers/promises");
 const { wave } = require("./speech");
@@ -17,6 +18,8 @@ function programs(platform) {
 }
 const files = (platform) => [...programs(platform), model, "LICENSE"];
 const illegalInstruction = 0xc000001d;
+// Keep one processor free so busy background apps don't stall Whisper threads.
+const threads = () => Math.min(4, Math.max(1, os.availableParallelism() - 1));
 
 function freePort() {
   return new Promise((resolve, reject) => {
@@ -38,17 +41,19 @@ class PackagedServer {
       platform = process.platform,
       list = programs(platform),
       spawn = childProcess.spawn,
+      prioritize = os.setPriority,
       request = fetch,
       timeout = 60000,
     } = {},
   ) {
-    Object.assign(this, { dir, platform, spawn, request, timeout });
+    Object.assign(this, { dir, platform, spawn, prioritize, request, timeout });
     this.programs = list;
   }
   // The folder it runs in.
   folder() {
     return this.dir;
   }
+  started() {}
   // Resolves to the address of a server that has already proved it works.
   start() {
     if (this.closed) return Promise.reject(Error("Rose is closing."));
@@ -85,6 +90,7 @@ class PackagedServer {
       stdio: ["pipe", "ignore", "ignore"],
     });
     this.child = child;
+    this.started(child);
     const controller = new AbortController();
     const exited = new Promise((_, reject) => {
       const end = (error) => {
@@ -158,8 +164,17 @@ class WhisperServer extends PackagedServer {
     // characters outside the Windows code page, like some account names.
     return [
       ["--host", "127.0.0.1", "--port", String(port)],
+      ["--threads", String(threads())],
       ["--request-path", path, "--model", model],
     ].flat();
+  }
+  started(child) {
+    if (this.platform !== "win32") return;
+    try {
+      this.prioritize(child.pid, os.constants.priority.PRIORITY_ABOVE_NORMAL);
+    } catch {
+      // It’s only slower.
+    }
   }
   async warm(url, options) {
     // Transcribe silence once. This loads the graphics code on a Mac and finds

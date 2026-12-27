@@ -28,6 +28,7 @@ if (waylandOnly && !wayland) {
   );
   return app.exit(1);
 }
+app.commandLine?.appendSwitch("disable-renderer-backgrounding");
 
 const fs = require("node:fs");
 const path = require("node:path");
@@ -311,6 +312,7 @@ let bar,
   // When the microphone was muted, or 0. Muted, nothing said leaves Rose.
   muted = 0,
   busy = false,
+  waiting = false,
   epoch = 0,
   previous,
   escapeTime = 0,
@@ -888,7 +890,11 @@ handle("openLink", (address) => {
     throw Error("Rose only opens secure web addresses.");
   return shell.openExternal(url.href);
 });
-handle("openSetup", (step) => setup.open(step));
+function openSetup(step) {
+  if (voice || busy) stop();
+  return setup.open(step);
+}
+handle("openSetup", openSetup);
 handle("openDashboard", () => {
   if (!hub) return false;
   hub.show();
@@ -1556,7 +1562,7 @@ function stop(message = "") {
   // Release the OCR pool with the session; a new one is built on demand.
   closeLabelWorker();
   const listened = voice;
-  voice = busy = holding = false;
+  voice = busy = waiting = holding = false;
   awaitingMic = false;
   muted = 0;
   // The dashboard plays the closing chime and listens for Hey Rose again.
@@ -1591,7 +1597,7 @@ function finish(message, kind = "done") {
   visibility?.restore();
   presence?.setToolTip(voice ? listeningTip() : "Rose");
   disarm();
-  busy = false;
+  busy = waiting = false;
   if (holding === "interrupted") holding = "clicked";
   end(kind, message);
   if (kind === "reply" || kind === "done") hub?.speakReply(message);
@@ -3002,7 +3008,7 @@ function connect(voiceSession = false) {
       settled = delay(55);
     }
   }
-  return (live = new Client(key, {
+  const client = new Client(key, {
     prepare,
     voiceSession,
     catalog: mode === "chatgpt" ? rememberModels : undefined,
@@ -3121,24 +3127,28 @@ function connect(voiceSession = false) {
         );
       }
     },
-    // After doing something, a few words are enough. An answer stays open.
-    done: (message) =>
-      message.startsWith("Paused · ")
+    done: (message) => {
+      waiting = false;
+      return message.startsWith("Paused · ")
         ? stop(message)
         : finish(
-          latin(tr(message)),
-          acted && message.length <= 48 && !/[\n?]/.test(message)
-            ? "done"
-            : "reply",
-        ),
+            latin(tr(message)),
+            acted && message.length <= 48 && !/[\n?]/.test(message)
+              ? "done"
+              : "reply",
+          );
+    },
     missed: () => finish(tr("Didn’t catch that. Try again?"), "missed"),
     preview: () => visibility?.restore(),
-    error: stop,
+    error: (message) => {
+      if (waiting || voice) return stop(message);
+      if (live === client) live = null;
+    },
     status: (text) => {
       // They started to speak. A pause in the sentence no longer hides the bar,
       // so give the keyboard back now, well before anything is sent.
       if (text === "Listening…") handBack();
-      busy = true;
+      busy = waiting = true;
       ui("busy", true);
       watchEscape();
       progress(latin(text));
@@ -3164,7 +3174,8 @@ function connect(voiceSession = false) {
         : "";
     },
     arm,
-  }));
+  });
+  return (live = client);
 }
 ipcMain.handle("settings", (event) => {
   if (!ours(event)) throw Error("Unknown window.");
@@ -3285,6 +3296,7 @@ async function startListening(requested, automatic) {
   if (requested !== epoch) return;
   request = "";
   driver.beginInput?.();
+  waiting = true;
   const client = connect(true);
   if (requested !== epoch) return;
   if (!client.speech?.recognize) numbers.clear();
@@ -3402,6 +3414,7 @@ async function waylandCommand(event, input) {
   cancel();
   const token = epoch;
   busy = true;
+  waiting = false;
   ui("busy", true);
   try {
     validate([step]);
@@ -3551,7 +3564,7 @@ ipcMain.on("next", (event, act, updateRequest) => {
   if (act === "update:later") return updates.later();
   if (act === "update:page") return updates.page();
   if (act === "update:restart") return updates.restart();
-  if (act.startsWith("setup:")) return setup.open(act.slice(6));
+  if (act.startsWith("setup:")) return openSetup(act.slice(6));
   if (act === "listen") return ui("listen");
   if (act !== "retry" && act !== "carry") return;
   // The microphone may still be streaming after a manual pause. Relinquish
@@ -3732,6 +3745,7 @@ async function run(input, after) {
   clearTimeout(idleTimer);
   const token = epoch;
   busy = true;
+  waiting = false;
   ui("busy", true);
   try {
     // Only grant a release window to Enter already held at submission.
@@ -3808,6 +3822,7 @@ async function run(input, after) {
       setTurnRoute("ai");
       logger.info("run", "route=ai provider=" + provider() + " input=" + input);
       const client = connect();
+      waiting = true;
       const request = client.ask(
         after
           ? `Already done: "${after}". It is on the screen now. Next: ${input}`

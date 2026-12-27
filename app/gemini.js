@@ -5,8 +5,9 @@ const { setTimeout: delay } = require("node:timers/promises");
 const { validate, local, InvalidPlan, planAgain } = require("./commands");
 const { matchLabel, readWords } = require("./pointing");
 const { isLoud } = require("./speech");
-const { google, router } = require("./gemini-wire");
+const { google, router, usedUp } = require("./gemini-wire");
 const { liveModels } = require("./providers");
+const { untrusted } = require("./certificates");
 const { operations: windowOps } = require("./window-control");
 const { missedClick } = require("./controls/guard");
 
@@ -16,6 +17,8 @@ const frameInterval = 1000;
 // Before the socket opens, a transport error says nothing about the API key.
 // Match only known codes. The error text can contain a credential or URL.
 function openingFailure(code) {
+  if (untrusted(code))
+    return "Could not verify the Gemini Live server certificate. Check your device clock or contact your network administrator.";
   switch (code) {
     case "ECONNREFUSED":
       return "The Gemini Live connection was refused. Check your network or proxy settings.";
@@ -23,22 +26,21 @@ function openingFailure(code) {
     case "EHOSTUNREACH":
     case "ENETDOWN":
       return "Could not reach Gemini Live. Check your network or proxy settings.";
-    case "CERT_NOT_YET_VALID":
-    case "CERT_HAS_EXPIRED":
-    case "CERT_REVOKED":
-    case "CERT_UNTRUSTED":
-    case "CERT_REJECTED":
-    case "CERT_SIGNATURE_FAILURE":
-    case "DEPTH_ZERO_SELF_SIGNED_CERT":
-    case "SELF_SIGNED_CERT_IN_CHAIN":
-    case "UNABLE_TO_GET_ISSUER_CERT":
-    case "UNABLE_TO_GET_ISSUER_CERT_LOCALLY":
-    case "UNABLE_TO_VERIFY_LEAF_SIGNATURE":
-    case "ERR_TLS_CERT_ALTNAME_INVALID":
-      return "Could not verify the Gemini Live server certificate. Check your device clock or contact your network administrator.";
     default:
       return "Gemini Live connection failed. Try again.";
   }
+}
+
+const limitReached = "Gemini Live rate limit reached. Try again shortly.";
+const stopped = "Gemini Live stopped. Try again soon.";
+function ending(code, reason, model) {
+  if (usedUp(reason)) return limitReached;
+  const refused = code === 1007 || code === 1008;
+  if (refused && !/invalid argument|not implemented|session not/i.test(reason))
+    return "Check your API key and access to " + model + ".";
+  return code && code !== 1006
+    ? stopped
+    : "Gemini Live disconnected. Start again to reconnect.";
 }
 
 // One capture at a time. Skip unchanged background frames.
@@ -219,12 +221,8 @@ class Gemini {
             "Gemini Live refused the connection (" + res.statusCode + ").",
         );
       });
-      ws.on("close", (code) =>
-        fail(
-          code === 1008 || code === 1007
-            ? "Check your API key and access to " + this.model + "."
-            : "Gemini Live disconnected. Start again to reconnect.",
-        ),
+      ws.on("close", (code, reason) =>
+        fail(ending(code, String(reason ?? ""), this.model)),
       );
       ws.on("message", (data) => {
         if (!current()) return;
@@ -234,10 +232,7 @@ class Gemini {
         } catch {
           return fail("Invalid Gemini Live message.");
         }
-        if (event.error)
-          return fail(
-            "Gemini Live request failed. Check model access and quota.",
-          );
+        if (event.error) return fail(event.limit ? limitReached : stopped);
         if (event.setup) return setup();
         if (event.ready && !this.ready) {
           clearTimeout(this.timeout);
