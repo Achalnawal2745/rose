@@ -5,8 +5,13 @@ const { serviceName } = require("./ai");
 const dismiss = (label) => ({ label, act: "dismiss" });
 const retry = { label: "Try again", act: "retry" };
 const another = { label: "Use another AI", act: "setup:ai" };
+const silent =
+  /^(?:Gemini Live (?:stopped|timed out|refused|is temporarily)|OpenAI Realtime (?:refused|is temporarily)|Codex (?:disconnected|timed out)|.+ returned 5\d\d\.$)/;
 
 function kind(message, connection) {
+  if (silent.test(message)) return "failed";
+  if (message.startsWith("{provider} timed out") && connection !== "custom")
+    return "failed";
   if (/microphone/i.test(message)) return "microphone";
   if (/Accessibility in Settings/.test(message)) return "access";
   if (/Windows blocked input/.test(message)) return "protected";
@@ -16,12 +21,15 @@ function kind(message, connection) {
     if (/usage limit|rate limit|quota|limit reached/i.test(message))
       return "limit";
   }
+  if (/server certificate/.test(message)) return "other";
   if (/API key|provider key|\bsk-/i.test(message)) {
     // Some services fold a lost connection into their advice about the key.
     if (!/network/i.test(message)) return "key";
   }
   if (/rate limit|quota|more credits|usage limit/i.test(message))
     return "limit";
+  if (/whisper|^Voice (?:couldn’t start|stopped)/i.test(message))
+    return "other";
   if (
     /network|DNS|could not (?:reach|resolve)|timed out|refused|disconnected|lost the connection|fetch failed|connection failed/i.test(
       message,
@@ -39,7 +47,8 @@ function kind(message, connection) {
 }
 
 function trouble(message, { connection, platform, tr, original = message }) {
-  const service = serviceName(connection);
+  const own = connection === "custom";
+  const service = own ? tr(serviceName(connection)) : serviceName(connection);
   const computer = tr(
     platform === "darwin"
       ? "this Mac"
@@ -74,13 +83,23 @@ function trouble(message, { connection, platform, tr, original = message }) {
       right: { label: "Sign in", act: "setup:chatgpt" },
     },
     limit: {
-      title: "You’ve reached your {service} limit",
+      title: own
+        ? "Your server reached its limit"
+        : "You’ve reached your {service} limit",
       text:
         connection === "chatgpt"
           ? "It comes back when your plan resets. Quick commands still work."
-          : "Check your credit with {service}, or try again soon. Quick commands still work.",
+          : own
+            ? "Check your credit there, or try again soon. Quick commands still work."
+            : "Check your credit with {service}, or try again soon. Quick commands still work.",
       left: dismiss("OK"),
       right: another,
+    },
+    failed: {
+      title: "That didn’t work",
+      text: "{service} isn’t answering. Try again soon.",
+      left: another,
+      right: retry,
     },
     key: {
       title: "{service} didn’t accept your key",

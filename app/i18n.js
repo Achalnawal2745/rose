@@ -268,6 +268,9 @@ const korean = {
   "You’ve reached your {service} limit": "{service} 한도에 도달했습니다",
   "It comes back when your plan resets. Quick commands still work.":
     "요금제가 초기화되면 다시 사용할 수 있습니다. 빠른 명령은 계속 작동합니다.",
+  "Your server reached its limit": "서버가 한도에 도달했습니다",
+  "Check your credit there, or try again soon. Quick commands still work.":
+    "서버의 크레딧을 확인하거나 잠시 후 다시 시도하세요. 빠른 명령은 계속 작동합니다.",
   "Check your credit with {service}, or try again soon. Quick commands still work.":
     "{service}의 크레딧을 확인하거나 잠시 후 다시 시도하세요. 빠른 명령은 계속 작동합니다.",
   "{service} didn’t accept your key": "{service}에서 키를 승인하지 않았습니다",
@@ -1039,6 +1042,9 @@ const simplifiedChinese = {
   "You’ve reached your {service} limit": "你已达到 {service} 的使用上限",
   "It comes back when your plan resets. Quick commands still work.":
     "套餐重置后即可恢复。快捷指令仍然可用。",
+  "Your server reached its limit": "你的服务器已达到使用上限",
+  "Check your credit there, or try again soon. Quick commands still work.":
+    "请检查你在该服务器上的余额，或稍后重试。快捷指令仍然可用。",
   "Check your credit with {service}, or try again soon. Quick commands still work.":
     "请检查你在 {service} 的余额，或稍后重试。快捷指令仍然可用。",
   "{service} didn’t accept your key": "{service} 未接受你的密钥",
@@ -1845,6 +1851,9 @@ const traditionalChinese = {
   "You’ve reached your {service} limit": "你已達到 {service} 的使用上限",
   "It comes back when your plan resets. Quick commands still work.":
     "方案重置後即可恢復。快速指令仍然可用。",
+  "Your server reached its limit": "你的伺服器已達到使用上限",
+  "Check your credit there, or try again soon. Quick commands still work.":
+    "請檢查你在該伺服器上的餘額，或稍後重試。快速指令仍然可用。",
   "Check your credit with {service}, or try again soon. Quick commands still work.":
     "請檢查你在 {service} 的餘額，或稍後重試。快速指令仍然可用。",
   "{service} didn’t accept your key": "{service} 未接受你的金鑰",
