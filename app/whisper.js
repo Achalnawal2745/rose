@@ -121,7 +121,7 @@ class PackagedServer {
           delay(500, undefined, { signal: controller.signal }).catch(() => {}),
         ]);
       controller.abort();
-      child.kill();
+      child.kill("SIGKILL");
       if (this.child === child) this.child = null;
       throw cause;
     }
@@ -144,11 +144,18 @@ class PackagedServer {
     }
     await this.warm(url, options);
   }
+  // Replace a running server that stopped answering so the next request starts fresh.
+  restart(url) {
+    if (!url || url !== this.url) return;
+    const { child } = this;
+    this.child = this.url = null;
+    child.kill("SIGKILL");
+  }
   close() {
     this.closed = true;
     this.url = null;
     this.child?.stdin?.end();
-    this.child?.kill();
+    this.child?.kill("SIGKILL");
     this.child = null;
   }
 }

@@ -112,10 +112,13 @@ function windowsKeyboard(read) {
 }
 
 function* windowsKeys(held) {
-  for (let vk = 8; vk < 223; vk++) {
+  for (let vk = 8; vk <= 0xe2; vk++) {
     // VK_GAMEPAD_A through VK_GAMEPAD_RIGHT_THUMBSTICK_LEFT are controller
     // states. A separately mapped keyboard key still counts as typing.
     if (vk >= 0xc3 && vk <= 0xda) continue;
+    // Only some keyboards have the last two: 0xdf is ! on a French one and
+    // 0xe2 the key beside its left Shift. In between, no key has a character.
+    if (vk === 0xe0 || vk === 0xe1) continue;
     if (held(vk) < 0) yield vk;
   }
 }
@@ -229,6 +232,10 @@ async function typeWindowsText(text, driver, check, delay, target) {
 // A line break or tab on its own could press a button, so it stays with its
 // neighbors. Emoji, accents and joined letters are never cut, unless one is
 // longer than the 20 code units that macOS accepts.
+//
+// No event starts with a space if there's another way. macOS takes two such
+// events in a row for a double space, and in Mail/Safari the text after it can
+// arrive out of order.
 function* macText(text) {
   const segments = new Intl.Segmenter("und", { granularity: "grapheme" });
   const pieces = [...segments.segment(text)].flatMap(({ segment }) =>
@@ -237,30 +244,50 @@ function* macText(text) {
   const alone =
     !/\p{Cc}/u.test(text) && (pieces.length <= 60 || !/\p{L}/u.test(text));
   const size = (value) => [...value].length;
-  let part = [],
-    total = 0;
+  const isControl = (piece) => /^\p{Cc}+$/u.test(piece);
+  const events = [];
   for (const piece of pieces) {
-    const length = size(piece);
-    const control = /^\p{Cc}+$/u.test(piece);
-    if (total + length > 60 && !control) {
+    const control = isControl(piece),
+      space = piece === " ";
+    const last = events.at(-1);
+    const joined = (last?.join("") ?? "") + piece;
+    if (
+      last &&
+      (!alone || space) &&
+      (space || control || !last.join("").endsWith("  ")) &&
+      joined.length <= (control ? 20 : space ? 18 : 17) &&
+      (size(joined) <= 12 || control || space)
+    ) {
+      last.push(piece);
+      continue;
+    }
+    const from = space
+      ? last?.findLastIndex((before) => before !== " " && !isControl(before))
+      : 0;
+    events.push([...(from > 0 ? last.splice(from) : []), piece]);
+  }
+  let part = [],
+    total = 0,
+    gap = false;
+  for (const event of events) {
+    const again = gap && event[0] === " ";
+    const length = size(event.join(""));
+    if (part.length && (again || total + length > 60)) {
       yield part;
       part = [];
       total = 0;
     }
+    part.push(event.join(""));
     total += length;
-    const joined = (part.at(-1) ?? "") + piece;
-    if (
-      alone ||
-      !part.length ||
-      // Leave room for a line break after it.
-      joined.length > (control ? 20 : 18) ||
-      (size(joined) > 12 && !control)
-    )
-      part.push(piece);
-    else part[part.length - 1] = joined;
+    gap = event[0] === " ";
+    if (!again) continue;
+    yield part;
+    part = [];
+    total = 0;
   }
   if (part.length) yield part;
 }
+const macRest = (part) => (part.at(-1).startsWith(" ") ? 100 : 12);
 
 // Windows fires on key down. Only keys held at the first sample may
 // remain down, and each loses its exception as soon as it's released.
@@ -332,6 +359,7 @@ module.exports = {
   foreground,
   typeWindowsText,
   macText,
+  macRest,
   waitForApprovalRelease,
   waitForEnterRelease,
 };

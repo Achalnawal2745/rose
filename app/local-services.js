@@ -263,6 +263,10 @@ async function transcribe(wav, request, signal, language, tr) {
       "Local Whisper took more than {seconds} seconds. Try a shorter command or a smaller Whisper model.",
       tr,
     );
+  const failed = (text) => {
+    server?.restart(url);
+    return Error(server ? "Voice stopped unexpectedly. Try again." : text);
+  };
   const res = await request(url + "/inference", {
     method: "POST",
     body: form,
@@ -278,14 +282,14 @@ async function transcribe(wav, request, signal, language, tr) {
     throw timeout(error);
   });
   if (!res.ok)
-    throw Error("Local speech recognition failed. Check whisper-server.");
+    throw failed("Local speech recognition failed. Check whisper-server.");
   const data = await res.json().catch((error) => {
     if (requestSignal.aborted || error?.name === "TimeoutError")
       throw timeout(requestSignal.reason ?? error);
-    throw Error("Local speech recognition failed. Check whisper-server.");
+    throw failed("Local speech recognition failed. Check whisper-server.");
   });
   const text = data?.text;
-  if (typeof text !== "string") throw Error("Missing local transcript.");
+  if (typeof text !== "string") throw failed("Missing local transcript.");
   const trimmed = text
     .trim()
     .replace(/[.!?。]+$/u, "")

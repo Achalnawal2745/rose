@@ -132,12 +132,37 @@ const patterns = Object.entries(latin).map(([kind, words]) => [
   ),
 ]);
 // These look expensive but only open a page or sort a list.
-const harmless =
-  /^(?:orders|order (?:by|history)|posts$|bookings$|payments?$|shared|move (?:up|down))/i;
+const harmless = RegExp(
+  "^(?:orders|order (?:by|history)|posts$|bookings$|payments?$|shared|move (?:up|down)|" +
+    [
+      // Help pages, and the link about privacy at the end of a page.
+      "how (?:to|do|can) |why |learn (?:how|more|about) ",
+      "(?:do not|don[’']t) (?:share|sell) ",
+      "nach (?:oben|unten|links|rechts) (?:verschieben|bewegen)",
+      "déplacer vers (?:le |la )?(?:haut|bas|droite|gauche)",
+      "mover (?:hacia |para )?(?:la |a )?(?:arriba|abajo|cima|baixo|izquierda|derecha|esquerda|direita)",
+      "sposta (?:su|giù|indietro|avanti|in (?:alto|basso)|a (?:destra|sinistra))",
+      "verplaats (?:omhoog|omlaag|naar (?:boven|beneden|links|rechts))",
+      "переместить (?:вверх|вниз|выше|ниже|влево|вправо)",
+      "przenieś (?:w (?:górę|dół|lewo|prawo)|do góry|na dół)",
+      "नीचे मूव|ऊपर मूव",
+      "(?:뒤로|앞으로|위로|아래로|처음으로|홈으로) 이동",
+    ].join("|") +
+    ")",
+  "i",
+);
 // “Allow all cookies” gives a website nothing that another click can't take back.
 const cookies =
-  /\ballow\b.*\bcookies\b|(?:允许|允許).*cookie|쿠키.*허용|(?:クッキー|cookie).*許可/i;
-function named(name) {
+  /\ballow\b.*\bcookies\b|(?:允许|允許).*cookie|쿠키.*허용|(?:クッキー|cookie).*許可|(?:אפשר|אשר).*(?:cookie|עוגיות|קוקיז)/i;
+function named(written) {
+  const name = written
+    ?.normalize("NFC")
+    .replace(
+      /[\u00ad\u200b\u200e\u200f\u202a-\u202e\u2060\u2066-\u2069\ufeff]/g,
+      "",
+    )
+    .replace(/\s+/g, " ")
+    .trim();
   if (!name || harmless.test(name)) return null;
   for (const [kind, pattern] of patterns)
     if (pattern.test(name) || unspaced[kind]?.test(name))
@@ -252,6 +277,21 @@ function key(step, app, platform, item) {
   return editing.test(chord) || commands.test(chord) ? null : "unknown";
 }
 
+// A link as long as a headline is content, unless the action word is at its start/end.
+function content({ role, name }) {
+  if (role !== "link" || !name) return false;
+  const words = name.split(/\s+/);
+  const joined =
+    /[\p{sc=Han}\p{sc=Hiragana}\p{sc=Katakana}\p{sc=Hangul}]/u.test(name);
+  if (joined && name.length > 20)
+    return !named(name.slice(0, 8)) && !named(name.slice(-8));
+  if (words.length > 8)
+    return ![words.slice(0, 3), words.slice(-2)].some((end) =>
+      named(end.join(" ")),
+    );
+  return /^wissen$/i.test(name);
+}
+
 // Returns why this step could cost something, or null if it couldn't.
 function cost(step, { item, app, platform = process.platform } = {}) {
   const found = [];
@@ -265,7 +305,7 @@ function cost(step, { item, app, platform = process.platform } = {}) {
     if (said) found.push(said);
     let kind = named(item?.name);
     if (kind === "delete" && calculator) kind = null;
-    if (kind) found.push(kind);
+    if (kind && (step.effect !== "none" || !content(item))) found.push(kind);
     // Nothing on this computer or in the request says what this click does.
     else if (!item && action !== "right_click" && step.effect !== "none")
       found.push("unknown");

@@ -35,7 +35,7 @@ require.cache[koffi] = {
   },
 };
 const driver = require("../app/native");
-const { macText } = require("../app/input-guard");
+const { macText, macRest } = require("../app/input-guard");
 const type = (text) => {
   const parts = [...macText(text)];
   for (const part of parts) driver.type(part);
@@ -71,7 +71,7 @@ test("long text stays fast, and the window is checked as often as before", () =>
   const { events, parts } = type(text);
   assert.equal(events.join(""), text);
   assert(events.length <= Math.ceil(text.length / 12));
-  assert.equal(parts.length, Math.ceil(text.length / 60));
+  assert(parts.length >= Math.ceil(text.length / 60) && parts.length <= 21);
   // One endless character can't get around that either.
   const marks = "e" + "\u0301".repeat(500);
   const long = type(marks);
@@ -81,8 +81,12 @@ test("long text stays fast, and the window is checked as often as before", () =>
 });
 
 test("a line break or tab is never sent as a key of its own", () => {
-  for (const text of ["Hi Anna,\nsee you", "one\ttwo"])
-    assert.deepEqual(type(text).events, text.match(/.{1,12}/gsu));
+  for (const [text, ...events] of [
+    ["Hi Anna,\nsee you", "Hi Anna,\nsee ", "you"],
+    ["one\ttwo", "one\ttwo"],
+    ["Hello;\n" + " ".repeat(14) + "x", "Hello", ";\n" + " ".repeat(14), "x"],
+  ])
+    assert.deepEqual(type(text).events, events);
 });
 
 test("Rose doesn't take its own typing for the person's", () => {
@@ -103,4 +107,35 @@ test("a line break isn't sent on its own after a full piece", () => {
     assert.equal(pieces.join(""), text);
     assert(pieces.every((piece) => piece.length <= 20 && /\S/.test(piece)));
   }
+});
+
+test("no key event starts with a space, so long text arrives in order", () => {
+  const pieces = (text) => [...macText(text)].flat();
+  const mail =
+    "World War II (1939-1945) was a global conflict between the Allied Powers and the Axis Powers.";
+  for (const text of [
+    mail,
+    mail.repeat(5),
+    "a b c d e f g ".repeat(20),
+    "One sentence.  Two spaces after it.  And two more, all the way to the end.",
+    "Apples          2              30\nPears           3              4",
+    "if (a) {\n        if (b) {\n            go();\n        }\n    }\n}",
+    "Grüße 👍🏽 und bis bald 👨‍👩‍👧‍👦 am Montag, wenn wir uns alle im Café wiedersehen.",
+  ]) {
+    assert.equal(pieces(text).join(""), text);
+    assert(!pieces(text).some((piece) => /^ /.test(piece)), text);
+    assert(pieces(text).every((piece) => piece.length <= 20));
+    assert(!pieces(text).some((piece) => /  [^\s]/.test(piece)), text);
+  }
+});
+
+test("a gap too long for one key event waits until macOS is done with it", () => {
+  const long = "a" + " ".repeat(50) + "b, and the rest";
+  const parts = [...macText(long)];
+  assert.equal(parts.flat().join(""), long);
+  assert.deepEqual(
+    parts.map((part) => part.map((piece) => piece.length)),
+    [[18, 18], [15], [12, 3]],
+  );
+  assert.deepEqual(parts.map(macRest), [100, 100, 12]);
 });
