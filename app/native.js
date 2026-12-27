@@ -13,6 +13,7 @@ const {
 } = require("./input-guard");
 const { normalizeShortcut } = require("./commands");
 const { windowsSpaceKey } = require("./double-space");
+const { macKeys } = require("./mac-keys");
 const mac = process.platform === "darwin";
 const keys = {
   enter: [36, 13],
@@ -119,6 +120,8 @@ function quartz() {
         }
     },
     scroll: (dy) => emit(wheel(null, 0, 1, "int", -dy)),
+    // Where the last key of a shortcut is on this Mac's keyboard.
+    find: macKeys(ffi),
     key(code, down, mask) {
       const e = keyboard(null, code, down);
       flags(e, mask);
@@ -294,13 +297,18 @@ driver.press = (value) => {
     )
   )
     throw Error("Unsupported shortcut");
+  const last = chord.at(-1);
+  const found = driver.find?.(last, keys[last][0], chord);
+  if (found?.shift && !chord.includes("shift")) chord.splice(-1, 0, "shift");
+  const code = (k) =>
+    found && k === last ? found.place : keys[k][mac ? 0 : 1];
   let mask = 0;
   const held = [];
   let releaseError;
   try {
     for (const k of chord) {
       const flags = mask | (modifiers[k] || 0);
-      driver.key(keys[k][mac ? 0 : 1], true, flags);
+      driver.key(code(k), true, flags);
       mask = flags;
       held.unshift(k);
     }
@@ -308,7 +316,7 @@ driver.press = (value) => {
     for (const k of held) {
       mask &= ~(modifiers[k] || 0);
       try {
-        driver.key(keys[k][mac ? 0 : 1], false, mask);
+        driver.key(code(k), false, mask);
       } catch (error) {
         // Attempt every remaining release without masking a failed press.
         releaseError ??= error;
