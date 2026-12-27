@@ -12,9 +12,9 @@ function appKey(name) {
   if (typeof name !== "string") return "";
   return name
     .trim()
-    .toLowerCase()
     .replace(/\.(?:app|exe)$/i, "")
-    .trim();
+    .trim()
+    .toLowerCase();
 }
 
 const cleanLine = (line) =>

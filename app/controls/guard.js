@@ -607,7 +607,12 @@ class Guard {
         );
     }
     if (step.action === "type") {
-      if (item?.isPassword)
+      if (
+        item?.isPassword ||
+        /\b(?:pass[ ._-]?(?:word|code|phrase|wort)s?|passwd\d*)\b/i.test(
+          item?.name || "",
+        )
+      )
         throw Error("That is a password field. Please type passwords yourself.");
       if (cardNumber(step.text))
         throw Error(
