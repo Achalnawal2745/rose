@@ -146,7 +146,7 @@ function windowsClick({ x, y }, [left, top, width, height], flag, count) {
 
 // Counts how often a mouse button went down, whoever asks about it. Windows says
 // once if a button was pressed since the last look, even if it's up again.
-function countPresses(read) {
+function countPresses(read, now = () => performance.now()) {
   const buttons = [1, 2, 4, 5, 6];
   const down = new Set();
   let count = 0;
@@ -161,6 +161,16 @@ function countPresses(read) {
   held.clicks = () => {
     buttons.forEach(held);
     return count;
+  };
+  held.twice = (key) => {
+    const first = count + 1,
+      last = now() + 25;
+    let end = last;
+    while (count <= first && now() < end) {
+      held(key);
+      if (count === first && end === last) end = Math.min(last, now() + 3);
+    }
+    if (count > first) count = first;
   };
   return held;
 }

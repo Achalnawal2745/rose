@@ -250,9 +250,22 @@ function windows() {
       const size = events.length / 40;
       if (send(size, events, 40) !== size)
         throw Error("Windows blocked input to this window.");
+      if (count > 1) held.twice(flag === 8 ? 2 : 1);
     },
     scroll: (dy) => mouse(2048, 0, 0, -dy >>> 0, 0),
     key: (code, down) => key(code, down),
+    find(sign, usual, chord) {
+      if (chord.length > 1 || !/^[=,./[\]-]$/.test(sign)) return;
+      const found = vkScan(sign.charCodeAt(), keyboardLayout(0));
+      const heldMod = found >> 8;
+      if (heldMod < 0 || heldMod > 7) return;
+      return {
+        place: found & 0xff,
+        shift: !!(heldMod & 1),
+        ctrl: !!(heldMod & 2),
+        alt: !!(heldMod & 4),
+      };
+    },
     type(value) {
       const layout = keyboardLayout(0);
       for (let i = 0; i < value.length; i++) {
@@ -299,7 +312,8 @@ driver.press = (value) => {
     throw Error("Unsupported shortcut");
   const last = chord.at(-1);
   const found = driver.find?.(last, keys[last][0], chord);
-  if (found?.shift && !chord.includes("shift")) chord.splice(-1, 0, "shift");
+  for (const k of ["ctrl", "alt", "shift"])
+    if (found?.[k] && !chord.includes(k)) chord.splice(-1, 0, k);
   const code = (k) =>
     found && k === last ? found.place : keys[k][mac ? 0 : 1];
   let mask = 0;
