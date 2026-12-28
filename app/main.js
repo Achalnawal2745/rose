@@ -2792,7 +2792,7 @@ async function execute(
             await delay(250);
           },
         });
-      else if (a === "type" && process.platform === "win32") {
+      else if (a === "type" && (process.platform === "win32" || mac)) {
         let pasted = false;
         if (
           (s.text.length > 24 || /[\r\n]/.test(s.text)) &&
@@ -2808,9 +2808,10 @@ async function execute(
                 await stays?.();
               },
               send: async () => {
-                const chord = terminals.test(frontApp()?.id || "")
-                  ? "shift+insert"
-                  : "primary+v";
+                const chord =
+                  !mac && terminals.test(frontApp()?.id || "")
+                    ? "shift+insert"
+                    : "primary+v";
                 await ownKeys(() => driver.press(chord));
                 await delay(120);
               },
@@ -2824,7 +2825,7 @@ async function execute(
               throw error;
           }
         }
-        if (!pasted)
+        if (!pasted && process.platform === "win32")
           await ownKeys(() =>
             typeWindowsText(
               s.text,
@@ -2840,6 +2841,13 @@ async function execute(
               target,
             ),
           );
+        else if (!pasted) {
+          for (const chunk of macText(s.text)) {
+            await checkKeys();
+            await ownKeys(() => driver.type(chunk, signal));
+            await delay(12);
+          }
+        }
       }
       else if (a === "type") {
         for (const chunk of mac
