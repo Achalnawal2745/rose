@@ -80,6 +80,7 @@ const appNotes = require("./app-notes");
 const windowsControls = require("./controls/windows");
 const logger = require("./logger");
 const { redact } = require("./redact");
+const { terminals } = require("./controls/cost");
 const { QuickTools } = require("./quick-tools");
 
 function syncAppLock() {
@@ -2792,19 +2793,38 @@ async function execute(
           },
         });
       else if (a === "type" && process.platform === "win32") {
-        let usedValuePattern = false;
+        let pasted = false;
         if (
-          !/[\r\n]/.test(s.text) &&
-          !driver.typing() &&
-          windowsControls.nativeHelperPath?.()
+          (s.text.length > 24 || /[\r\n]/.test(s.text)) &&
+          typeof clipboard?.read === "function"
         ) {
-          usedValuePattern = await windowsControls.setFocusedValue?.(
-            s.text,
-            config.privateApp,
-          );
-          if (usedValuePattern) logger.info("type", "via=uia-set-value");
+          try {
+            await paste(s.text, {
+              places: [clipboard],
+              ClipboardItem,
+              signal,
+              beforeSend: async () => {
+                await check();
+                await stays?.();
+              },
+              send: async () => {
+                const chord = terminals.test(frontApp()?.id || "")
+                  ? "shift+insert"
+                  : "primary+v";
+                await ownKeys(() => driver.press(chord));
+                await delay(120);
+              },
+            });
+            pasted = true;
+            logger.info("type", "via=paste");
+          } catch (error) {
+            if (
+              !/^Couldn’t save your clipboard/.test(error?.message || "")
+            )
+              throw error;
+          }
         }
-        if (!usedValuePattern)
+        if (!pasted)
           await ownKeys(() =>
             typeWindowsText(
               s.text,
