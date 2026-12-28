@@ -80,6 +80,7 @@ const appNotes = require("./app-notes");
 const windowsControls = require("./controls/windows");
 const logger = require("./logger");
 const { redact } = require("./redact");
+const { QuickTools } = require("./quick-tools");
 
 function syncAppLock() {
   windowsControls.setLock?.({
@@ -481,6 +482,23 @@ const shared = () => {
   return display;
 };
 const apiKey = () => readKey(provider(), config, safeStorage, providerEnv);
+const quickTools = new QuickTools({
+  readClipboard: () => clipboard.readText(),
+  onTimerDone: (label) => {
+    try {
+      new Notification({
+        title: "Rose Timer",
+        body: `Time’s up! (${label})`,
+      }).show();
+    } catch {}
+    if (!busy && !voice && bar && !bar.isDestroyed())
+      end("notice", {
+        title: "Time’s up!",
+        text: `${label} finished.`,
+        left: { label: "OK", act: "dismiss" },
+      });
+  },
+});
 const guard = new Guard({
   access: platformAccess(),
   scrollChanged: scrollCheck(nativeImage),
@@ -3769,6 +3787,13 @@ async function run(input, after) {
       if (token !== epoch) return;
     }
 
+    const quickReply = !saved && quickTools.run(input);
+    if (quickReply) {
+      setTurnRoute("quick");
+      logger.info("run", "route=quick");
+      if (token === epoch) finish(quickReply, "reply");
+      return;
+    }
     if (saved) {
       setTurnRoute("workflow");
       logger.info("run", "route=workflow");
