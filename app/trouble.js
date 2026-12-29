@@ -72,7 +72,7 @@ function trouble(message, { connection, platform, tr, original = message }) {
     },
     protected: {
       title: "Windows protects this window",
-      text: "It’s running as administrator, so Rose can’t click here. You can do this step, then carry on.",
+      text: "An app running as administrator or a security program can cause this. You can do this step, then carry on.",
       left: dismiss("Stop"),
       right: { label: "Carry on", act: "carry" },
     },

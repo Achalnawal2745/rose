@@ -154,7 +154,73 @@ const harmless = RegExp(
 // “Allow all cookies” gives a website nothing that another click can't take back.
 const cookies =
   /\ballow\b.*\bcookies\b|(?:允许|允許).*cookie|쿠키.*허용|(?:クッキー|cookie).*許可|(?:אפשר|אשר).*(?:cookie|עוגיות|קוקיז)/i;
-function named(written) {
+const accepts = RegExp(
+  "^(?:" +
+    [
+      "(?:i |we )?(?:accept|agree)",
+      "(?:ich )?akzeptieren?|annehmen|zustimmen|ich stimme zu|(?:ich bin )?einverstanden",
+      "accepter|j[’']accepte|je suis d[’']accord",
+      "acepto|aceptar(?= y )|estoy de acuerdo",
+      "aceitar|aceito|concordar|concordo",
+      "accett(?:a|o|are)|sono d[’']accordo",
+      "accepte(?:er|ren)|(?:ik ga )?akkoord",
+      "принять|принимаю|(?:я )?соглас(?:ен|на)|согласиться",
+      "przyjmij|(?:za)?akceptuj[ęe]?|zgadzam się",
+      "הסכמה",
+      "قبول|أقبل|أوافق|موافقة",
+      "स्वीकार करें|(?:मैं )?सहमत(?: हूँ)?|सहमति दें",
+      "我?(?:同意|接受)",
+      "同意(?:する|します)?|承諾(?:する)?|受け入れる",
+      "동의(?:함|합니다|하기)?|수락(?:하기)?",
+    ].join("|") +
+    ")(?:(?:,? (?:&|and|und|et|y|e|en|и|i|और) |,? ?(?:&|및|并|並|して) ?| [ו\u0648])\\S.*)?$",
+  "iu",
+);
+const terms = RegExp(
+  [
+    "(?<!not |n[’']t )\\b(?:accept|agree)\\b.*\\b(?:terms|conditions|agreements?|licen[cs]e|eula|polic(?:y|ies))\\b",
+    "(?:bedingungen|bestimmungen|\\bagb\\b|lizenz|vertrag|richtlinie).*(?:akzeptieren|annehmen|zustimmen)",
+    "\\b(?:akzeptiere|stimme)\\b.*(?:bedingungen|bestimmungen|\\bagb\\b|lizenz|vertrag|richtlinie)",
+    "(?:accepter|accepte|accord).*\\b(?:conditions|contrat|licence|termes|politique)",
+    "(?:aceptar|acepto|acuerdo).*\\b(?:términos|condiciones|licencia|política)",
+    "(?:aceitar|aceito|concordo).*\\b(?:termos|condições|licença|política)",
+    "(?:accetta|accetto|accordo).*\\b(?:termini|condizioni|licenza|informativa)",
+    "(?:accepteer|accepteren|akkoord).*\\b(?:voorwaarden|licentie|beleid)",
+    "(?:принять|принимаю|согласен|согласна|согласиться).*(?:условия|соглашени|лицензи|политик)",
+    "(?:zaakceptuj|akceptuję|zgadzam).*(?:regulamin|warunki|licencj|polityk)",
+    "(?:תנאי|הסכם|רישיון|מדיניות).*(?:הסכמה|אישור|מאשר|מסכים)|(?:מסכימ|מאשר|הסכמה).*(?:תנאי|הסכם|רישיון|מדיניות)",
+    "(?:قبول|أقبل|أوافق|موافقة).*(?:الشروط|الأحكام|الاتفاقية|الترخيص|السياسة)",
+    "(?:शर्तें|नियम|लाइसेंस|नीति).*(?:स्वीकार|सहमत)|(?:स्वीकार|सहमत).*(?:शर्तें|नियम|लाइसेंस|नीति)",
+    "(?:同意|接受).*(?:条款|條款|协议|協議|许可|許可|政策)|(?:条款|條款|协议|協議|许可|許可|政策).*(?:同意|接受)",
+    "(?:利用規約|規約|条件|ライセンス|ポリシー).*(?:同意|承諾|受け入れ)|(?:同意|承諾).*(?:規約|条件|ライセンス)",
+    "(?:약관|이용약관|조건|라이선스|방침).*(?:동의|수락)|(?:동의|수락).*(?:약관|조건|라이선스)",
+  ].join("|"),
+  "iu",
+);
+const aboutCookies =
+  /cookie|クッキー|쿠키|куки|ciastecz|עוגיות|קוקיז|كوكيز|ملفات تعريف الارتباط|कुकी/i;
+const refusesAll = RegExp(
+  [
+    "\\b(?:reject|refuse|decline|deny) all\\b|\\b(?:necessary|essential) only\\b",
+    "\\bonly (?:necessary|essential)\\b|\\bdo not consent\\b",
+    "\\bmanage (?:preferences|options|choices|consent)\\b",
+    "\\balles? ablehnen\\b|\\bnur (?:notwendige|erforderliche|essenzielle)",
+    "\\btout refuser\\b|\\bcontinuer sans accepter\\b",
+    "\\brechazar tod[oa]s?\\b|\\b(?:rejeitar|recusar) tud[oa]\\b",
+    "\\brifiuta tutt[oi]\\b|\\balles weigeren\\b",
+    "отклонить все|odrzuć wszystk|(?:拒绝|拒絕)(?:所有|全部)",
+    "(?:全部|所有)(?:拒绝|拒絕)|(?:すべて|全て)を?拒否|모두 (?:거부|거절)",
+  ].join("|"),
+  "iu",
+);
+const accepting = (name, around) =>
+  !aboutCookies.test(name) &&
+  (terms.test(name) ||
+    (accepts.test(name) &&
+      !around.some((other) =>
+        [aboutCookies, refusesAll].some((words) => words.test(other)),
+      )));
+function named(written, around = []) {
   const name = written
     ?.normalize("NFC")
     .replace(
@@ -167,7 +233,7 @@ function named(written) {
   for (const [kind, pattern] of patterns)
     if (pattern.test(name) || unspaced[kind]?.test(name))
       return kind === "agree" && cookies.test(name) ? null : kind;
-  return null;
+  return accepting(name, around) ? "agree" : null;
 }
 
 // Matched against a Mac bundle ID or a Windows program name.
@@ -305,17 +371,17 @@ function content({ role, name }) {
 }
 
 // Returns why this step could cost something, or null if it couldn't.
-function cost(step, { item, app, platform = process.platform } = {}) {
+function cost(step, { item, around = [], app, platform = process.platform } = {}) {
   const found = [];
   const { action } = step;
   if (action === "record") found.push("record");
   if (declared.includes(step.effect)) found.push(step.effect);
   if (action === "click" || action === "double_click" || action === "right_click") {
     const calculator = calculators.test(app?.id || "");
-    let said = named(step.target);
+    let said = named(step.target, around);
     if (said === "delete" && calculator) said = null;
     if (said) found.push(said);
-    let kind = named(item?.name);
+    let kind = named(item?.name, around);
     if (kind === "delete" && calculator) kind = null;
     if (kind && (step.effect !== "none" || !content(item))) found.push(kind);
     // Nothing on this computer or in the request says what this click does.

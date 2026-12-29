@@ -53,6 +53,14 @@ function controlMap(snapshot, bounds) {
     !Array.isArray(snapshot.controls)
   )
     return items;
+  const kindOf = ({ role, name }) =>
+    role + " " + cleanName(name).toLowerCase();
+  const counts = new Map();
+  for (const control of snapshot.controls) {
+    if (!control) continue;
+    const kind = kindOf(control);
+    counts.set(kind, (counts.get(kind) ?? 0) + 1);
+  }
   for (const control of snapshot.controls.slice(0, 128)) {
     if (
       !roles.has(control?.role) ||
@@ -86,6 +94,7 @@ function controlMap(snapshot, bounds) {
       h,
       x: Math.round(left + w / 2),
       y: Math.round(top + h / 2),
+      unique: !snapshot.truncated && counts.get(kindOf(control)) === 1,
       target: { window: snapshot.window, control },
     });
   }

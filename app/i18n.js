@@ -260,8 +260,8 @@ const korean = {
   "Turn on “Click and type” and Rose will finish this for you.":
     "“클릭 및 입력”을 켜면 Rose가 마무리합니다.",
   "Windows protects this window": "Windows에서 이 창을 보호합니다",
-  "It’s running as administrator, so Rose can’t click here. You can do this step, then carry on.":
-    "관리자 권한으로 실행 중이라 Rose가 클릭할 수 없습니다. 이 단계만 직접 하신 뒤 계속하세요.",
+  "An app running as administrator or a security program can cause this. You can do this step, then carry on.":
+    "관리자 권한으로 실행 중인 앱이나 보안 프로그램 때문일 수 있습니다. 이 단계만 직접 하신 뒤 계속하세요.",
   "ChatGPT needs you to sign in": "ChatGPT에 로그인해야 합니다",
   "Sign in to carry on. Your settings are still here.":
     "계속하려면 로그인하세요. 설정은 그대로 있습니다.",
@@ -1034,8 +1034,8 @@ const simplifiedChinese = {
   "Turn on “Click and type” and Rose will finish this for you.":
     "打开“点按和输入”，Rose 就会替你完成。",
   "Windows protects this window": "Windows 保护了此窗口",
-  "It’s running as administrator, so Rose can’t click here. You can do this step, then carry on.":
-    "它以管理员身份运行，因此 Rose 无法在此点按。你可以自己完成这一步，然后继续。",
+  "An app running as administrator or a security program can cause this. You can do this step, then carry on.":
+    "这可能是由以管理员身份运行的应用或安全软件造成的。你可以自己完成这一步，然后继续。",
   "ChatGPT needs you to sign in": "ChatGPT 需要你登录",
   "Sign in to carry on. Your settings are still here.":
     "登录后即可继续。你的设置仍在。",
@@ -1843,8 +1843,8 @@ const traditionalChinese = {
   "Turn on “Click and type” and Rose will finish this for you.":
     "開啟「點按與輸入」，Rose 就會替你完成。",
   "Windows protects this window": "Windows 保護了此視窗",
-  "It’s running as administrator, so Rose can’t click here. You can do this step, then carry on.":
-    "它以系統管理員身分執行，因此 Rose 無法在此點按。你可以自己完成這一步，然後繼續。",
+  "An app running as administrator or a security program can cause this. You can do this step, then carry on.":
+    "這可能是以系統管理員身分執行的應用程式或安全軟體造成的。你可以自己完成這一步，然後繼續。",
   "ChatGPT needs you to sign in": "ChatGPT 需要你登入",
   "Sign in to carry on. Your settings are still here.":
     "登入後即可繼續。你的設定仍在。",
