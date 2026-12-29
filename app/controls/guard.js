@@ -320,8 +320,19 @@ class Guard {
       box.y >= 0 &&
       box.x + box.w <= 1000 &&
       box.y + box.h <= 1000;
+    const mostly = (area, whole) =>
+      !!area && 2 * area.w * area.h > whole.w * whole.h;
+    const keysAt = (box, window) => {
+      const x = Math.max(box.x, window.x),
+        y = Math.max(box.y, window.y);
+      const w = Math.min(box.x + box.w, window.x + window.w) - x,
+        h = Math.min(box.y + box.h, window.y + window.h) - y;
+      const seen = w > 0 && h > 0 ? { x, y, w, h } : null;
+      return mostly(seen, window) ? null : seen;
+    };
     if (!overlap(frame, everything) && !overlap(field, everything)) return true;
-    if (inside(frame) && (!field || inside(field))) return false;
+    const box = field && keysAt(field, frame);
+    if (inside(frame) && (!box || inside(box))) return false;
     return null;
   }
   // When the person types in another window, the only safe click is a native
