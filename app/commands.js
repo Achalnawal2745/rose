@@ -325,7 +325,10 @@ function local(input, language, platform = process.platform, frontApp = null) {
         modifiers.push(key);
         words.shift();
       }
-      press = [...modifiers, normalizeShortcut(words.join(" "))].join("+");
+      const name = words
+        .join(" ")
+        .replace(/^(left|right|up|down) arrow(?: key)?$/, "$1");
+      press = [...modifiers, normalizeShortcut(name)].join("+");
     }
     if (chordOnly.test(press)) return { action: "press", text: press };
   }

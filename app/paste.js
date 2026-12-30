@@ -61,12 +61,23 @@ async function owns(place, token, limit = LIMIT) {
   return token === (await prompt(() => mark.text(), limit));
 }
 
-async function paste(
+let pasting = false;
+async function paste(text, options) {
+  options.signal?.throwIfAborted();
+  if (pasting) throw Error("Paused · Another action is pending.");
+  pasting = true;
+  try {
+    await pasteOnce(text, options);
+  } finally {
+    pasting = false;
+  }
+}
+
+async function pasteOnce(
   text,
   { places, ClipboardItem, beforeSend, send, signal, limit },
 ) {
   let saved;
-  signal?.throwIfAborted();
   try {
     saved = [];
     for (const place of places) {

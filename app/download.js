@@ -40,7 +40,7 @@ async function download(
       clearTimeout(timer);
       timer = setTimeout(() => stalled.abort(), 30000);
     };
-    const handle = await fs.promises.open(part, "a");
+    let handle = await fs.promises.open(part, "a");
     try {
       alive();
       const response = await request(url, {
@@ -50,7 +50,10 @@ async function download(
       if (new URL(response.url || url).protocol !== "https:")
         throw new DownloadError("failed");
       if (have && response.status === 200) {
-        await handle.truncate(0);
+        // Windows can't truncate an append-only handle. Re-open for overwrite.
+        await handle.close();
+        handle = await fs.promises.open(part, "r+");
+        signal?.throwIfAborted();
         have = 0;
       } else if (response.status !== (have ? 206 : 200))
         throw new DownloadError("failed");
@@ -60,7 +63,13 @@ async function download(
         signal?.throwIfAborted();
         have += chunk.length;
         if (have > size) throw new DownloadError("changed");
-        await handle.write(chunk);
+        let offset = 0;
+        while (offset < chunk.length) {
+          const { bytesWritten } = await handle.write(chunk, offset);
+          signal?.throwIfAborted();
+          if (!bytesWritten) throw new DownloadError("failed");
+          offset += bytesWritten;
+        }
         progress?.(have, size);
       }
     } catch (error) {
@@ -84,6 +93,7 @@ async function download(
   await flush(part).catch((error) => {
     throw new DownloadError(error.code === "ENOSPC" ? "space" : "failed");
   });
+  if (signal?.aborted) throw new DownloadError("cancelled");
   fs.renameSync(part, file);
   return file;
 }
