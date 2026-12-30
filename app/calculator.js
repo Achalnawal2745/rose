@@ -131,9 +131,10 @@ const lead = [
   /^(?:calculator|calc)(?: app)? (?:mein|me|main|pe|par|par se|se),? */,
 ];
 const verb =
-  /^(?:calculate|compute|evaluate|solve|work out|figure out|find|tell me|what is|what's|whats|how much is)(?: the)?(?: value of| result of| answer (?:to|of)| sum of(?= .+ and))?,? */;
+  /^(?:calculate|calc\b|compute|evaluate|solve|work out|figure out|find|tell me|what is|what's|whats|how much is)(?: the)?(?: value of| result of| answer (?:to|of)| sum of(?= .+ and))?,? */;
 const tail = [
   / (?:in|on|using|with)(?: the)? (?:calculator|calc)(?: app)?$/,
+  / (?:in|on) it$/,
   / (?:calculator|calc)(?: app)? (?:mein|me|main|pe|par|se)$/,
   / ?(?:calculate|calculation|compute|solve)? ?(?:karo|kar do|kariye|kijiye|karke dikhao|karke batao|batao|bata do|kya hai|kitna hai|kitna hota hai|kitna hoga|hota hai|hoga)$/,
   / ?(?:equals|equal to|is what|=)$/,

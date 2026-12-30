@@ -412,6 +412,7 @@ async function ownKeys(send) {
 }
 // Show how a request ended: “done”, “reply”, “paused”, “missed” or “notice”.
 function stepNote(text) {
+  if (text) logger.info("step", text);
   hub?.notify("step", text);
 }
 function end(kind, data) {
@@ -1564,6 +1565,7 @@ function cancel() {
 }
 function stop(message = "") {
   setup?.stopTrial();
+  logger.info("finish", `kind=${kind} text="${message}"`);
   flushTurn({ ok: !message, error: message || "Stopped" });
   dropChain();
   numbers.clear();
@@ -1606,6 +1608,7 @@ function finish(message, kind = "done") {
       ? paused(tr("Paused · The target changed. Ask again."))
       : unsure(tr);
   }
+  logger.info("finish", `kind=${kind} text="${message}"`);
   flushTurn({
     ok: !["notice", "problem"].includes(kind),
     reply: message,
@@ -2881,6 +2884,7 @@ async function execute(
         retriedIndex = index;
         stepNote("Finding the control again");
         retryClick = await guard.refind(s, check);
+        logger.warn("fix", `refind step=${logger.stepSummary(s)} found=${Boolean(retryClick)}`);
         if (retryClick) {
           index--;
           continue;
@@ -2955,13 +2959,16 @@ async function recoverChange(
     (handsFree || reviewMode() === "matters") &&
     typeof error?.recover === "string"
   ) {
+    logger.warn("fix", `step=${logger.stepSummary(step)} recover="${error.recover}"`);
     stepNote("Looking at the screen again");
     return error.recover + skipped;
   }
   if (!error?.changed) {
     if (!handsFree || stoppedByPerson(error)) return null;
+    const reply = failedStep(step, error) + skipped;
+    logger.warn("fix", `step=${logger.stepSummary(step)} error="${error?.message || error}" reply="${reply}"`);
     stepNote("Something went wrong · fixing it");
-    return failedStep(step, error) + skipped;
+    return reply;
   }
   // Someone who reviews every action, or who approved this one, hears about
   // a change. The retried step shown after an out-of-date look is the
@@ -2977,6 +2984,10 @@ async function recoverChange(
       return "ask";
     }
   }
+  logger.warn(
+    "fix",
+    `changed=true streak=${changedStreak} step=${logger.stepSummary(step)} error="${error?.message || ""}"`,
+  );
   stepNote("Screen changed · looking again");
   const what =
     step.action === "type"
@@ -3102,6 +3113,10 @@ function connect(voiceSession = false) {
         includeDesktop ? desktop().describe() : "",
         guard.observe(frame, names),
       ]);
+      logger.info(
+        "observe",
+        `front=${frontApp()?.name || "-"} names=${Boolean(names)} desktop=${Boolean(includeDesktop && config.shareDesktop)} controlsLen=${String(controls || "").length}`,
+      );
       if (!includeDesktop || !config.shareDesktop) return controls;
       return [journal.describe(), windows, controls].filter(Boolean).join("\n");
     },
@@ -3147,10 +3162,12 @@ function connect(voiceSession = false) {
     act: async (steps, localOnly) => {
       const token = epoch;
       try {
-        return await act(
+        const res = await act(
           steps,
           !!localOnly && !steps.some((s) => needsReview(s)),
         );
+        if (res) logger.info("send", `act_result="${res}"`);
+        return res;
       } catch (error) {
         // Hands-free: a request the desktop couldn't carry out (an unknown
         // app, a bad step) goes back to the model to correct, not to a pause.
@@ -3160,21 +3177,31 @@ function connect(voiceSession = false) {
           guard.signal.aborted ||
           stoppedByPerson(error) ||
           /^Paused · Another action/.test(String(error?.message ?? ""))
-        )
+        ) {
+          logger.warn(
+            "act_err",
+            `steps=[${(steps || []).map(logger.stepSummary).join(" | ")}] error="${error?.message || error}"`,
+          );
           throw error;
-        stepNote("Something went wrong · fixing it");
-        return (
+        }
+        const reply =
           "That request did not work: " +
           String(error?.message || "Unknown error")
             .replace(/^Paused · /, "")
             .slice(0, 200) +
           "." +
-          fixItYourself
+          fixItYourself;
+        logger.warn(
+          "fix",
+          `steps=[${(steps || []).map(logger.stepSummary).join(" | ")}] error="${error?.message || error}" reply="${reply}"`,
         );
+        stepNote("Something went wrong · fixing it");
+        return reply;
       }
     },
     done: (message) => {
       waiting = false;
+      logger.info("ai_reply", message);
       return message.startsWith("Paused · ")
         ? stop(message)
         : finish(
@@ -3194,6 +3221,8 @@ function connect(voiceSession = false) {
       // They started to speak. A pause in the sentence no longer hides the bar,
       // so give the keyboard back now, well before anything is sent.
       if (text === "Listening…") handBack();
+      if (/^(?:Listening…|Transcribing locally…|Looking…|Thinking…|Checking…|Connecting to ChatGPT…)$/.test(text))
+        logger.info("ai_state", text);
       busy = waiting = true;
       ui("busy", true);
       watchEscape();
@@ -3215,9 +3244,14 @@ function connect(voiceSession = false) {
       };
       if (token === epoch && (background !== true || working))
         guard.saw(frame, hands);
-      return token === epoch && count === reviewCount() && !reviewing()
-        ? frame
-        : "";
+      const out =
+        token === epoch && count === reviewCount() && !reviewing() ? frame : "";
+      if (out)
+        logger.info(
+          "send",
+          `frame background=${Boolean(background)} working=${Boolean(working)} bytes=${out.length}`,
+        );
+      return out;
     },
     arm,
   });
@@ -3873,14 +3907,14 @@ async function run(input, after) {
         return;
       }
       setTurnRoute("ai");
+      const prompt = after
+        ? `Already done: "${after}". It is on the screen now. Next: ${input}`
+        : input;
       logger.info("run", "route=ai provider=" + provider() + " input=" + input);
+      logger.info("send", `ai_prompt="${prompt}"`);
       const client = connect();
       waiting = true;
-      const request = client.ask(
-        after
-          ? `Already done: "${after}". It is on the screen now. Next: ${input}`
-          : input,
-      );
+      const request = client.ask(prompt);
       // Realtime starts its own epoch synchronously inside ask().
       const requestEpoch = epoch;
       await request.catch((e) => {

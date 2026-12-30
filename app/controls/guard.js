@@ -965,12 +965,12 @@ class Guard {
         return this.patchMatches(earlier, frame, { action: "wait" }, area);
       };
       const [rounds, limit] = opening
-        ? [patience ? 45 : 10, 2000]
+        ? !more
+          ? [4, 600]
+          : [patience ? 45 : 6, 1500]
         : local
-          ? [6, 1200]
-          : looking
-            ? [5, 1000]
-            : [4, 800];
+          ? [4, 700]
+          : [3, 500];
       const until = performance.now() + limit;
       at = await this.focused();
       let moved = looking && turned();

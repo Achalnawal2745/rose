@@ -576,6 +576,7 @@ function createDaemon(start, nativeBin) {
 }
 
 let sharedDaemon = null;
+let captureDaemon = null;
 function getDaemon() {
   const nativeBin = process.platform === "win32" && nativeHelperPath();
   if (!nativeBin) return null;
@@ -583,9 +584,18 @@ function getDaemon() {
   return sharedDaemon;
 }
 
+function getCaptureDaemon() {
+  const nativeBin = process.platform === "win32" && nativeHelperPath();
+  if (!nativeBin) return null;
+  if (!captureDaemon) captureDaemon = createDaemon(spawn, nativeBin);
+  return captureDaemon;
+}
+
 function closeDaemon() {
   sharedDaemon?.dispose();
   sharedDaemon = null;
+  captureDaemon?.dispose();
+  captureDaemon = null;
   resetCaptureCache();
 }
 
@@ -606,7 +616,9 @@ async function captureFrame(privateApp = lockConfig.privateApp, display) {
       : null;
   const displayKey = rect ? rect.join(",") : display || 1;
   const key = `${privateApp || ""}:${displayKey}`;
-  const res = await runNativeCommand(
+  const daemon = getCaptureDaemon();
+  if (!daemon) return null;
+  const res = await daemon.send(
     {
       capture: true,
       ...(privateApp ? { private_app: privateApp } : {}),
@@ -725,8 +737,8 @@ async function releaseHeldKeys() {
 
 async function stopCapture() {
   resetCaptureCache();
-  if (!sharedDaemon) return false;
-  const res = await sharedDaemon.send({ stop_capture: true }, 800);
+  if (!captureDaemon) return false;
+  const res = await captureDaemon.send({ stop_capture: true }, 800);
   return res === true;
 }
 

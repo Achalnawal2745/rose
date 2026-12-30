@@ -8,7 +8,7 @@ let logFile = "";
 let turnsFile = "";
 
 const scrub = (value) =>
-  redact(String(value ?? "").replace(/[\r\n\t]+/g, " ")).slice(0, 260);
+  redact(String(value ?? "").replace(/[\r\n\t]+/g, " ")).slice(0, 1000);
 
 function stepSummary(s) {
   if (!s || typeof s !== "object") return String(s);
