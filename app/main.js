@@ -1565,7 +1565,7 @@ function cancel() {
 }
 function stop(message = "") {
   setup?.stopTrial();
-  logger.info("finish", `kind=${kind} text="${message}"`);
+  if (message) logger.info("stop", message);
   flushTurn({ ok: !message, error: message || "Stopped" });
   dropChain();
   numbers.clear();
