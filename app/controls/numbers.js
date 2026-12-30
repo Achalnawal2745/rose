@@ -124,6 +124,36 @@ function layout(items, { width, height }) {
   return { points, targets };
 }
 
+function assign(targets, last = []) {
+  const kind = ({ role, name }) => role + " " + name;
+  const alone = (item) =>
+    [targets, last].every(
+      (list) => list.filter((other) => kind(other) === kind(item)).length === 1,
+    );
+  const near = (a, b) => Math.hypot(a.x - b.x, a.y - b.y) <= 12;
+  const taken = new Set();
+  let numbers = targets.map((item) => {
+    const { number } =
+      last.find(
+        (other) =>
+          kind(other) === kind(item) &&
+          !taken.has(other.number) &&
+          (near(other, item) || alone(item)),
+      ) ?? {};
+    if (number) taken.add(number);
+    return number;
+  });
+  if (taken.size * 2 < targets.length) {
+    taken.clear();
+    numbers = targets.map(() => undefined);
+  }
+  let free = 1;
+  return targets.map(({ role, name, x, y }, i) => {
+    while (taken.has(free)) free++;
+    return { role, name, x, y, number: numbers[i] ?? free++ };
+  });
+}
+
 class Numbers {
   constructor({ guard, size, show, hide, click, expire }) {
     Object.assign(this, { guard, size, show, hide, click, expire });
@@ -148,18 +178,23 @@ class Numbers {
       const { points, targets } = layout(items, this.size());
       if (!targets.length)
         return "No supported controls found in the active window.";
-      this.targets = targets;
+      this.last = assign(targets, this.last);
+      this.targets = new Map(
+        this.last.map(({ number }, i) => [number, targets[i]]),
+      );
       this.expires = Date.now() + lifetime;
       this.timer = setTimeout(() => {
         this.clear();
         this.expire?.();
       }, lifetime);
-      this.show(points);
+      this.show(
+        points.map((point, i) => ({ ...point, number: this.last[i].number })),
+      );
       return "Say or type “click 1” or “hide numbers”.";
     }
     const item =
       Number.isInteger(command) && Date.now() < this.expires
-        ? this.targets?.[command - 1]
+        ? this.targets?.get(command)
         : null;
     if (!item) {
       this.clear();

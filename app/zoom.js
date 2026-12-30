@@ -8,8 +8,8 @@ const detailPrompt =
   "Close-up only. Use 0 to 1000 across this image, starting at its top left. Ignore earlier coordinates. Answer, give ONE action at a point in this image, or wait to return to the full screen. Never guess.";
 const fullPrompt = "Full screen again. Use full-screen coordinates.";
 
-function desktopTool(client) {
-  if (typeof client?.zoom !== "function") return tool;
+function desktopTool(client, closeups = true) {
+  if (!closeups || typeof client?.zoom !== "function") return tool;
   const { steps } = tool.parameters.properties;
   const { action } = steps.items.properties;
   const properties = {
@@ -158,6 +158,10 @@ class View {
     const prompt = box ? detailPrompt : this.region ? fullPrompt : "";
     this.region = region;
     return { image, prompt, hint: box ? "" : hint };
+  }
+
+  get canZoom() {
+    return !this.region && this.count < 3;
   }
 
   resolve(batch) {
