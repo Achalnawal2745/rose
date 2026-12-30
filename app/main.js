@@ -39,6 +39,7 @@ const {
   languageCatalog,
   languageCode,
   languageInstructions,
+  nothingToAdd,
   whisperLanguage,
 } = require("./languages");
 const {
@@ -1599,6 +1600,7 @@ function listeningTip() {
     ? tr("Rose · Sharing screen and microphone")
     : tr("Rose · Listening");
 }
+const samePlace = (a, b) => a.x === b.x && a.y === b.y;
 function finish(message, kind = "done") {
   // Hands-free: the model already heard that nothing changed and answered.
   if ((guard.unverified || guard.unverifiedClick) && reviewMode() !== "never") {
@@ -2701,13 +2703,21 @@ async function execute(
           arrived = true;
         } else {
           await pointer.free(check);
-          if (split && pointerInput) {
-            checkPoint(at);
-            checkPoint(pointer.cursor());
+          if (pointerInput) {
+            const current = pointer.cursor();
+            if (split) {
+              checkPoint(at);
+              checkPoint(current);
+            }
+            // “Click” has no target other than the person's pointer. Don't
+            // jump back to where a drag started or click what it landed on.
+            if (a.includes("click") && !samePlace(at, current))
+              throw Error("Paused · You took control");
+            await send(pointer.toScreen(at));
+          } else {
+            // Hovering only works while the real pointer stays there.
+            await driver.move(pointer.toScreen(at));
           }
-          // Hovering only works while the real pointer stays there.
-          if (pointerInput) await send(pointer.toScreen(at));
-          else await driver.move(pointer.toScreen(at));
         }
       } else if (p) {
         const start = last;
@@ -3202,14 +3212,17 @@ function connect(voiceSession = false) {
     done: (message) => {
       waiting = false;
       logger.info("ai_reply", message);
-      return message.startsWith("Paused · ")
-        ? stop(message)
-        : finish(
-            latin(tr(message)),
-            acted && message.length <= 48 && !/[\n?]/.test(message)
-              ? "done"
-              : "reply",
-          );
+      if (message.startsWith("Paused · ")) return stop(message);
+      const words = message.replace(/\*\*([^*\n]+)\*\*/g, "$1");
+      const brief =
+        acted &&
+        words.length <= 48 &&
+        !/[\n?]/.test(words) &&
+        nothingToAdd(words);
+      return finish(
+        latin(tr(brief ? words : message)),
+        brief ? "done" : "reply",
+      );
     },
     missed: () => finish(tr("Didn’t catch that. Try again?"), "missed"),
     preview: () => visibility?.restore(),

@@ -120,6 +120,25 @@ for (const [code, row] of Object.entries(phrases)) {
     }
   }
 }
+// An AI that has nothing to add says “Done”, in any language, or names the step
+// that people just watched, such as “Opened Chrome.” Anything else can be an
+// answer, however short: “15”, “Yes” or “Clicked 6 times”.
+const doneWords = new Set(
+  [
+    ...Object.values(phrases).map(({ done }) => done),
+    ...["all done", "all set", "it's done", "that's done", "finished"],
+    ...["completed", "ok", "okay", "hecho", "feito", "c'est fait", "fertig"],
+    ...["gedaan", "zrobione", "сделано", "完了しました", "完了です"],
+    ...["완료했습니다", "완료되었습니다", "已完成", "完成了"],
+  ].map(normalize),
+);
+const didStep =
+  /^(?:i(?:'ve| have)? )?(?:just )?(?:opened|closed|clicked|pressed|scrolled|typed|switched|moved|minimized|maximized|started|stopped)(?: [\p{L}\p{M}'-]+){0,4}$/u;
+const nothingToAdd = (text) => {
+  const words = normalize(text);
+  return !/[?？؟]/.test(text) && (doneWords.has(words) || didStep.test(words));
+};
+
 function quickCommand(text, language) {
   const hit = shortcuts.get(normalize(text));
   if (!hit) return;
@@ -171,6 +190,7 @@ function languageCatalog() {
 }
 module.exports = {
   languageCatalog,
+  nothingToAdd,
   languageInstructions,
   languageCode,
   whisperLanguage,

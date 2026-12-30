@@ -467,10 +467,12 @@ class Gemini {
       this.turn = null;
       clearTimeout(this.timer);
       const reply = turn.reply.trim();
+      // A rejected plan or a click held for a new picture is still missing.
+      const unfinished = turn.corrected || turn.partly;
       if (this.streaming && !turn.rounds && !reply && !turn.audible) {
         if (this.missed) this.missed();
         else this.done("Didn’t catch that. Try again?");
-      } else if (reply || !turn.corrected)
+      } else if (reply || !unfinished)
         this.done(
           reply || (turn.audible && !turn.rounds ? "Voice reply" : "Done"),
         );
@@ -712,6 +714,11 @@ class Gemini {
       if (hint) results.at(-1).response.output += "\n" + hint;
       turn.pending = null;
       this.deadline(turn);
+      // It can send the same again because it heard that the rest is missing.
+      if (!wrong && !repeat)
+        turn.partly = results.some(({ response }) =>
+          /\bnot sent\b/i.test(response.output),
+        );
       for (const message of this.wire.results(results, data))
         this.send(message);
     } catch (e) {

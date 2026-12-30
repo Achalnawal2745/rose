@@ -243,6 +243,7 @@ class Live {
     try {
       const result = await this.act(steps);
       if (this.closed || g !== this.generation) return;
+      if (/\bnot sent\b/i.test(result)) this.partly = g;
       this.send("conversation.item.create", {
         item: {
           type: "function_call_output",
@@ -372,9 +373,11 @@ class Live {
           toolSteps(call);
         }
         if (!calls.length) {
-          this.done(this.reply || "Done");
+          const paused = this.partly === g && !this.reply.trim();
+          this.done(paused ? "Paused. Ask to continue." : this.reply || "Done");
           return;
         }
+        this.partly = calls.length > 1 ? g : null;
         if (++this.rounds > 20)
           throw Error("Paused after 20 steps. Ask to continue.");
         for (const call of calls) {

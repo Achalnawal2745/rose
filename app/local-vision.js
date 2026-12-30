@@ -219,6 +219,15 @@ class LocalVision {
     }
     const choice = data?.choices?.[0];
     const message = studio ? choice?.message : data?.message;
+    // A local server can return HTTP 200 and leave a plan in a failed reply.
+    if (
+      data?.error != null ||
+      data?.type === "error" ||
+      choice?.error != null ||
+      message?.error != null ||
+      message?.refusal
+    )
+      throw Error("Invalid local model response.");
     if (typeof message?.content !== "string")
       throw Error("Missing local model response.");
     // A token limit can leave parseable JSON or coordinates. Older servers
@@ -313,7 +322,7 @@ class LocalVision {
         if (kind === "question") return await this.look(text, signal);
       }
       let rejected = false,
-        acted = false,
+        lastRan = false,
         last,
         retry;
       for (let i = 0; i < 20; i++) {
@@ -390,10 +399,14 @@ class LocalVision {
         if (!Array.isArray(steps) || typeof answer !== "string")
           throw Error("Invalid model response.");
         if (!steps.length) {
-          if (!acted && !answer.trim())
+          if (!lastRan && !answer.trim()) {
+            if (last) return this.done("Paused. Ask to continue.");
             throw Error("Missing local model response.");
+          }
           return this.answer(text, answer);
         }
+        // An earlier step can't stand in for a rejected or unsent one.
+        lastRan = false;
         messages[messages.length - 1] = { role: "user", content: prompt };
         messages.push({ role: "assistant", content });
         // Small models can ask for the same step again and again. Rose
@@ -421,7 +434,7 @@ class LocalVision {
         }
         const result = await this.act(checked);
         if (signal.aborted) return;
-        acted = true;
+        lastRan = !/\bnot sent\b/i.test(result || "");
         if (result) messages.push({ role: "user", content: result });
       }
       throw Error("Paused after 20 steps. Ask to continue.");
