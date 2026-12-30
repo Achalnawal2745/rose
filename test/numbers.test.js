@@ -128,8 +128,8 @@ test("numbering keeps duplicate names distinct, hides private data and consumes 
   assert(events[0][0].x < events[0][1].x);
   // The badge sits beside the control, so its name can be read. Clicking
   // still targets the real center.
-  assert.deepEqual(events[0][0], { x: save.x - 19, y: save.y + 15 });
-  assert.deepEqual(Object.keys(events[0][0]).sort(), ["x", "y"]);
+  assert.deepEqual(events[0][0], { x: save.x - 19, y: save.y + 15, number: 1 });
+  assert.deepEqual(Object.keys(events[0][0]).sort(), ["number", "x", "y"]);
   guard.reset(numbers.active);
   guard.reset(numbers.active);
   assert(!events.includes("close"));
