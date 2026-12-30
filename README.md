@@ -616,7 +616,7 @@ Another app may own the shortcut. Rose then uses <kbd>Alt</kbd>+<kbd>Space</kbd>
 
 <a id="whats-new"></a>
 
-## 🆕 What’s New (v0.5.2 – Latest)
+## 🆕 What’s New (v0.5.6 – Latest)
 
 ### 🎙️ Voice, Wake Word & Audio
 - **Offline "Hey Rose" (Whistle 19 MB) + Rust WASAPI/VAD:** Auto-downloads and SHA-256 verifies the offline Whistle engine on Windows with adaptive voice activity detection, fuzzy wake matching, one-sentence wake commands (*"Hey Rose, open Chrome"*), and smart mic guards (pauses automatically when muted, locked, or fullscreen).
