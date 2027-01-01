@@ -475,7 +475,7 @@ class Gemini {
       if (turn.pending) return;
       turn.controller.abort();
       this.turn = null;
-      if (!lost) this.cut = false;
+      this.cut = false;
       clearTimeout(this.timer);
       const reply = turn.reply.trim();
       // A rejected plan or a click held for a new picture is still missing.
