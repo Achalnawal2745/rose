@@ -104,7 +104,48 @@ const stops = new Set(
     stop ? [stop].flat().map(stopText) : [],
   ),
 );
-const spokenStop = (text) => stops.has(stopText(text));
+// Somebody in a hurry says it more than once.
+const once = (text) => text.replace(/^(\p{L}.*?)(?:[\s\p{P}]*\1)+$/u, "$1");
+// What people say first when they change their mind: “Wait, stop!”
+const wait =
+  /^(?:(?:wait|no|oh|ok|okay|hey|whoa|actually|never ?mind)(?![\p{L}\p{M}])[\s\p{P}]*)+(?=\p{L})/u;
+const inShort = (text) => once(stopText(stopText(text).replace(wait, "")));
+const offIt = /^(?:never ?mind|forget it)$/;
+const onlyStop = (text) => {
+  const words = inShort(text);
+  return stops.has(words) || offIt.test(words);
+};
+// “If you find an error, stop” is a request, and so is “Select start, then stop”.
+const condition =
+  /(?:^|\s)(?:if|when|once|until|till|unless)\s|(?:^|[,;] |\sand )(?:after|before|while|as soon as|at the end)(?!\p{L})|(?:^|\s)(?:then|and|or|click|press|hit|tap|select|choose|says?)$|^(?:wenn|sobald|falls|als|wanneer|zodra|si|quand|dès|lorsque|cuando|se|quando|hvis|når|om|när)\s/u;
+const typed = /^(?:type|label)(?![\p{L}\p{M}])/iu;
+const bareRequest = (text) =>
+  text
+    .trim()
+    .replace(/^(?:(?:hey|ok|okay)\s+)?rose\b[\s,.:!?-]*/i, "");
+// “Fill that in. Stop!” takes a request back in the same breath.
+function takenBack(text) {
+  const whole = bareRequest(text);
+  if (onlyStop(whole) || typed.test(whole)) return;
+  const from = Math.max(0, whole.length - 80);
+  const pauses = /[,;–—.!?…]\s+|[。！？।؟]\s*/gu;
+  for (const pause of whole.slice(from).matchAll(pauses)) {
+    const end = from + pause.index;
+    const words = whole.slice(end + pause[0].length);
+    if (!onlyStop(words)) continue;
+    const said = inShort(words);
+    const sure = offIt.test(said) || wait.test(stopText(words));
+    const before = whole
+      .slice(0, end)
+      .split(/[.!?…]\s/)
+      .at(-1);
+    if (!sure && condition.test(before.toLowerCase())) return;
+    if (/^[,;–—]/.test(pause[0]) && !sure && !said.startsWith("stop")) return;
+    return words;
+  }
+}
+const spokenStop = (text) => onlyStop(text) || takenBack(text) !== undefined;
+const cancels = (text) => /^cancel(?: that)?$/.test(inShort(text));
 // Never fuzzy-match a transcript or treat a fragment of a request as an action.
 // Keep the phrasebook limited to scroll and opening two known applications.
 const shortcuts = new Map();
@@ -195,5 +236,7 @@ module.exports = {
   languageCode,
   whisperLanguage,
   spokenStop,
+  takenBack,
+  cancels,
   quickCommand,
 };
