@@ -1572,6 +1572,24 @@ function cancel() {
   ui("cancel");
   if (!numbers.active) clearOverlay();
 }
+const onlyPaused = (original) =>
+  /^(?:Paused · |(?:Action c|C)ancelled$)/.test(original);
+// What a live conversation was about when it paused. Stop, another AI, or ten
+// minutes end it for good.
+let unfinished = null;
+const chosenAI = () =>
+  provider() + " " + modelSettings(config, providerEnv)[provider()];
+function keepConversation(message) {
+  const past = live?.past?.();
+  if (!onlyPaused(originals.get(message) || message)) unfinished = null;
+  else if (past)
+    unfinished = { past, ai: chosenAI(), until: Date.now() + 600000 };
+}
+function takeConversation() {
+  const last = unfinished;
+  unfinished = null;
+  if (last?.ai === chosenAI() && Date.now() < last.until) return last.past;
+}
 function stop(message = "") {
   setup?.stopTrial();
   if (message) logger.info("stop", message);
@@ -1583,6 +1601,7 @@ function stop(message = "") {
   clearTimeout(escapeTimer);
   cancel();
   sharing.end();
+  keepConversation(message);
   live?.close();
   live = null;
   // Ends GNOME's screen sharing. Only a new command or voice session opens it.
@@ -1805,7 +1824,9 @@ async function grab(kind, arg) {
     const rect = screen.dipToScreenRect(null, shared().bounds);
     const frame = await windowsControls.captureFrame?.(config.privateApp, rect);
     if (frame) {
-      logger.info("capture", `rust d3d11 ${Date.now() - started}ms`);
+      const elapsed = Date.now() - started;
+      if (activeTurn) activeTurn.captureMs += elapsed;
+      logger.info("capture", `rust d3d11 ${elapsed}ms`);
       if (kind === "zoom") {
         const img = nativeImage.createFromDataURL(frame);
         if (!img.isEmpty()) return compositorDetail(img, arg);
@@ -3084,6 +3105,7 @@ function connect(voiceSession = false) {
     }
   }
   const client = new Client(key, {
+    ...takeConversation(),
     prepare,
     voiceSession,
     catalog: mode === "chatgpt" ? rememberModels : undefined,
@@ -3121,6 +3143,7 @@ function connect(voiceSession = false) {
     },
     // Window titles and recent actions require their own permission.
     observe: async (frame, share = true) => {
+      const started = Date.now();
       const names = share && sharesControls(config, provider());
       const includeDesktop =
         frame &&
@@ -3131,9 +3154,11 @@ function connect(voiceSession = false) {
         includeDesktop ? desktop().describe() : "",
         guard.observe(frame, names),
       ]);
+      const elapsed = Date.now() - started;
+      if (activeTurn) activeTurn.observeMs += elapsed;
       logger.info(
         "observe",
-        `front=${frontApp()?.name || "-"} names=${Boolean(names)} desktop=${Boolean(includeDesktop && config.shareDesktop)} controlsLen=${String(controls || "").length}`,
+        `front=${frontApp()?.name || "-"} ms=${elapsed} names=${Boolean(names)} desktop=${Boolean(includeDesktop && config.shareDesktop)} controlsLen=${String(controls || "").length}`,
       );
       if (!includeDesktop || !config.shareDesktop) return controls;
       return [journal.describe(), windows, controls].filter(Boolean).join("\n");
@@ -3179,14 +3204,17 @@ function connect(voiceSession = false) {
     },
     act: async (steps, localOnly) => {
       const token = epoch;
+      const started = Date.now();
       try {
         const res = await act(
           steps,
           !!localOnly && !steps.some((s) => needsReview(s)),
         );
+        if (activeTurn) activeTurn.actMs += Date.now() - started;
         if (res) logger.info("send", `act_result="${res}"`);
         return res;
       } catch (error) {
+        if (activeTurn) activeTurn.actMs += Date.now() - started;
         // Hands-free: a request the desktop couldn't carry out (an unknown
         // app, a bad step) goes back to the model to correct, not to a pause.
         if (
@@ -3784,7 +3812,15 @@ function directOpen(text) {
 }
 let activeTurn = null;
 function beginTurn(heard) {
-  activeTurn = { startedAt: Date.now(), heard, route: "", actions: [] };
+  activeTurn = {
+    startedAt: Date.now(),
+    heard,
+    route: "",
+    actions: [],
+    captureMs: 0,
+    observeMs: 0,
+    actMs: 0,
+  };
 }
 function setTurnRoute(route) {
   if (activeTurn && !activeTurn.route) activeTurn.route = route;
@@ -3801,6 +3837,9 @@ function flushTurn({ ok = true, reply = "", error = "" } = {}) {
     reply,
     error,
     ms: Date.now() - current.startedAt,
+    captureMs: current.captureMs,
+    observeMs: current.observeMs,
+    actMs: current.actMs,
   });
 }
 

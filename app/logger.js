@@ -65,7 +65,18 @@ function write(level, area, message) {
 
 // One JSON line per finished turn (plus a short line in rose.log) so failed
 // or slow voice/typed requests are traceable end-to-end.
-function turn({ route = "", heard = "", actions = [], ok = true, reply = "", error = "", ms = 0 } = {}) {
+function turn({
+  route = "",
+  heard = "",
+  actions = [],
+  ok = true,
+  reply = "",
+  error = "",
+  ms = 0,
+  captureMs = 0,
+  observeMs = 0,
+  actMs = 0,
+} = {}) {
   const entry = {
     at: new Date().toISOString(),
     route: String(route || ""),
@@ -75,6 +86,9 @@ function turn({ route = "", heard = "", actions = [], ok = true, reply = "", err
     reply: scrub(reply),
     error: scrub(error),
     ms: Math.max(0, Math.round(Number(ms) || 0)),
+    captureMs: Math.max(0, Math.round(Number(captureMs) || 0)),
+    observeMs: Math.max(0, Math.round(Number(observeMs) || 0)),
+    actMs: Math.max(0, Math.round(Number(actMs) || 0)),
   };
   if (turnsFile) {
     try {
@@ -83,10 +97,19 @@ function turn({ route = "", heard = "", actions = [], ok = true, reply = "", err
       // Never break app flow on log I/O.
     }
   }
+  const timings = [
+    entry.captureMs ? `capture=${entry.captureMs}ms` : "",
+    entry.observeMs ? `observe=${entry.observeMs}ms` : "",
+    entry.actMs ? `act=${entry.actMs}ms` : "",
+  ]
+    .filter(Boolean)
+    .join(" ");
   write(
     entry.ok ? "INFO" : "WARN",
     "turn",
-    `${entry.ok ? "ok" : "fail"} route=${entry.route || "-"} ms=${entry.ms} heard="${entry.heard}"` +
+    `${entry.ok ? "ok" : "fail"} route=${entry.route || "-"} ms=${entry.ms}` +
+      (timings ? ` ${timings}` : "") +
+      ` heard="${entry.heard}"` +
       (entry.error ? ` error="${entry.error}"` : ""),
   );
   return entry;

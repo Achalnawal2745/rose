@@ -110,11 +110,34 @@ function translate(step, crop, bounds) {
   return point;
 }
 
+// In a picture of the whole screen, a small model finds the right window but often
+// the button next to the one it wants. This is the part around that point. On a big
+// screen, which shrinks to fit into the picture, it's in full size again.
+const longestSide = 1440,
+  part = { w: 360, h: 270 };
+function around({ width, height }, { x, y }) {
+  const shrunk = Math.max(1, Math.max(width, height) / longestSide);
+  const span = (at, size, length) => {
+    const long = Math.min(
+      500,
+      Math.round((Math.min(size * shrunk, longestSide) * 1000) / length),
+    );
+    return [
+      Math.round(Math.min(1000 - long, Math.max(0, at - long / 2))),
+      long,
+    ];
+  };
+  const [left, w] = span(x, part.w, width);
+  const [top, h] = span(y, part.h, height);
+  return { x: left, y: top, w, h };
+}
+
 class View {
   #client;
   #source;
   #run;
   #bounds;
+  #own;
 
   constructor(client) {
     this.#client = client;
@@ -155,9 +178,17 @@ class View {
     if (!current()) return;
     this.#run = (steps) => client.act(steps);
     if (!box && client.zoom) this.#source = frame;
-    const prompt = box ? detailPrompt : this.region ? fullPrompt : "";
+    const own = this.#own;
+    this.#own = own && !!box;
+    const prompt = box ? detailPrompt : this.region && !own ? fullPrompt : "";
     this.region = region;
     return { image, prompt, hint: box ? "" : hint };
+  }
+
+  // Enlarges a part that Rose chose itself without using up the AI's zoom slots.
+  aim(box) {
+    this.#own = !this.region && !!this.#source && !!box && validRegion(box);
+    return this.#own ? box : undefined;
   }
 
   get canZoom() {
@@ -200,4 +231,4 @@ class View {
   }
 }
 
-module.exports = { View, desktopTool, validRegion, zoomInstructions };
+module.exports = { View, around, desktopTool, validRegion, zoomInstructions };
