@@ -221,9 +221,15 @@ class Gemini {
             "Gemini Live refused the connection (" + res.statusCode + ").",
         );
       });
-      ws.on("close", (code, reason) =>
-        fail(ending(code, String(reason ?? ""), this.model)),
-      );
+      ws.on("close", (code, reason) => {
+        if (!current()) return;
+        // Google doesn't know that conversation any more. Start a new one.
+        if (opened && !this.ready && this.handle) {
+          this.handle = this.before = null;
+          return retryHandshake();
+        }
+        fail(ending(code, String(reason ?? ""), this.model));
+      });
       ws.on("message", (data) => {
         if (!current()) return;
         let event;
@@ -238,6 +244,7 @@ class Gemini {
           clearTimeout(this.timeout);
           this.ready = true;
           this.finishConnect = null;
+          if (this.handle && this.cut) this.send(this.wire.cutOff);
           this.screen = new ScreenStream(
             // Whether somebody asked for something, or it's only listening.
             (background) => this.frame(background, !!this.turn),
@@ -302,6 +309,9 @@ class Gemini {
     this.inputRun = 0;
     this.quietBlocks = null;
     this.turn?.controller.abort();
+    // Google gives out no new handle during a request. After a pause, this one
+    // still leads back to the conversation, with this request in it.
+    this.before = this.handle ?? this.before;
     const turn = (this.turn = {
       rounds: 0,
       reply: "",
@@ -465,6 +475,7 @@ class Gemini {
       if (turn.pending) return;
       turn.controller.abort();
       this.turn = null;
+      if (!lost) this.cut = false;
       clearTimeout(this.timer);
       const reply = turn.reply.trim();
       // A rejected plan or a click held for a new picture is still missing.
@@ -596,6 +607,7 @@ class Gemini {
       isDeepStrictEqual(turn.previous, batches);
     if (repeat && turn.skipped) {
       this.turn = null;
+      if (!lost) this.cut = false;
       clearTimeout(this.timer);
       this.done("Paused a repeated action. Ask to continue.");
       this.renewIfIdle();
@@ -683,6 +695,7 @@ class Gemini {
         for (const message of this.wire.results(results, null, true))
           this.send(message);
         this.turn = null;
+        this.cut = false;
         turn.controller.abort();
         clearTimeout(this.timer);
         const output = results[0].response.output;
@@ -732,6 +745,7 @@ class Gemini {
     if (!this.turn) return;
     this.turn.controller.abort();
     this.turn = null;
+    this.cut = true;
     clearTimeout(this.timer);
     this.cancel();
     this.done("Listening…");
@@ -741,9 +755,10 @@ class Gemini {
     this.turn?.controller.abort();
     this.cancel();
     if (this.turn || this.speaking) {
+      const { handle = null, cut = false } = this.past() ?? {};
+      Object.assign(this, { handle, cut });
       this.turn = null;
       this.speaking = false;
-      this.handle = null;
       this.disconnect();
       if (this.streaming) this.connect().catch((e) => this.fail(e.message));
     }
@@ -763,9 +778,17 @@ class Gemini {
     this.finishConnect?.();
     this.finishConnect = null;
   }
+  // Google keeps the conversation for a while. This only says where to go on,
+  // and whether its last request never got an answer.
+  past() {
+    const handle = (!this.turn && this.handle) || this.before;
+    return handle ? { handle, cut: !!(this.turn || this.cut) } : null;
+  }
   close() {
     this.stopAudio?.();
     this.turn?.controller.abort();
+    this.before = (!this.turn && this.handle) || this.before;
+    this.cut ||= !!this.turn;
     this.closed = true;
     this.turn = null;
     this.disconnect();

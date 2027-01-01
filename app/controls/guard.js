@@ -181,6 +181,8 @@ class Guard {
     strokes = () => null,
     inFront = () => null,
     multiple = () => false,
+    // The longest side of the screen in the picture, in the units of its apps.
+    longest = () => undefined,
   }) {
     Object.assign(this, {
       access,
@@ -198,6 +200,7 @@ class Guard {
       strokes,
       inFront,
       multiple,
+      longest,
     });
     this.reset();
   }
@@ -1005,8 +1008,10 @@ class Guard {
       }
     }
     const sent = same && local && arrived;
+    // It can light up under the mouse, which says nothing about what it did.
+    const button = { ...step, longest: this.longest() };
     const whole = overlap(at?.frame, everything);
-    const spared = hand?.there ? null : step;
+    const spared = hand?.there ? null : button;
     const shows = () =>
       !this.patchMatches(earlier, frame, { action: "wait" }, whole) ||
       (this.smallChange(earlier, frame, whole, spared) &&

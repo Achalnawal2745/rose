@@ -3,6 +3,12 @@
 const { tool } = require("./commands");
 const { instructions } = require("./realtime");
 
+// Google remembers a request that never got its answer, and would say that it's
+// done. New instructions don't count in an old conversation, so it hears this
+// first. The next request may be spoken.
+const cutOff =
+  "Note from Rose: the user stopped your last request before it was finished. Its last step may not have run, so don’t say that it’s done. Do nothing about it now. If the user asks you to carry on, look at the screen and do what is missing then.";
+
 const usedUp = (reason) =>
   /\b(?:402|429)\b|quota|rate.?limit|exhausted|credits/i.test(reason);
 const failure = (error) => ({
@@ -90,6 +96,13 @@ function google(key, model, preferences) {
         },
       },
     ],
+    // Adds to the conversation without asking for an answer.
+    cutOff: {
+      clientContent: {
+        turns: [{ role: "user", parts: [{ text: cutOff }] }],
+        turnComplete: false,
+      },
+    },
     results: (calls, data, finished = false) => {
       if (finished) for (const call of calls) call.scheduling = "SILENT";
       else

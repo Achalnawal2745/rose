@@ -63,10 +63,11 @@ function entries({
   return list;
 }
 
+const handle = (win) => win.getNativeWindowHandle().readBigUInt64LE();
 // Where Rose lives: the menu bar or tray, the Dock or taskbar, or both.
 class Presence {
-  constructor({ state, choose, open, tr }) {
-    Object.assign(this, { state, choose, open, tr });
+  constructor({ state, choose, open, tr, shrink }) {
+    Object.assign(this, { state, choose, open, tr, shrink });
     this.tip = "Rose";
     ipcMain.on("menu:size", (event, height) => {
       if (event.sender !== this.menu?.webContents) return;
@@ -84,6 +85,16 @@ class Presence {
   pick(id) {
     // Only what the menu offered. A page can't ask for anything else.
     if (entries(this.state()).some((item) => item.id === id)) this.choose(id);
+  }
+  // Is it the hidden window behind the button in the Windows taskbar? Nobody
+  // can go back to that one.
+  holds(window) {
+    return (
+      !!window &&
+      !!this.anchor &&
+      !this.anchor.isDestroyed() &&
+      handle(this.anchor) === window
+    );
   }
   template() {
     return entries(this.state()).map((item) =>
@@ -140,18 +151,25 @@ class Presence {
       transparent: true,
       resizable: true,
       show: false,
+      // Windows leaves such a window out of Alt+Tab and out of the taskbar.
+      focusable: false,
       title: "Rose",
       icon: path.join(__dirname, "../assets/rose.png"),
       webPreferences: { sandbox: true, contextIsolation: true },
     }));
     anchor.setOpacity(0);
     anchor.minimize();
+    anchor.setSkipTaskbar(false);
+    // A click on the button brings this window to the front. It has to be small
+    // again for the next one, but minimizing gives the keyboard to the window
+    // behind it, even after the bar took it. So it only gets small. First,
+    // Windows finishes what it’s doing with it.
     const back = () => {
       if (anchor.isDestroyed()) return;
-      anchor.minimize();
+      this.shrink?.(handle(anchor));
       this.open();
     };
-    anchor.on("restore", back);
+    anchor.on("restore", () => setTimeout(back, 0));
     anchor.on("close", (event) => {
       if (this.quitting) return;
       event.preventDefault();

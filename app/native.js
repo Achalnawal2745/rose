@@ -152,6 +152,7 @@ function windows() {
   const send = lib.func("uint32_t SendInput(uint32_t, const void *, int)");
   const active = lib.func("void *GetForegroundWindow()");
   const focus = lib.func("int SetForegroundWindow(void *)");
+  const show = lib.func("int ShowWindow(void *, int)");
   const classOf = lib.func("int GetClassNameW(void *, void *, int)");
   const lastInput = lib.func("int GetLastInputInfo(void *)");
   const tick = ffi.load("kernel32.dll").func("uint32_t GetTickCount()");
@@ -191,6 +192,8 @@ function windows() {
   return {
     active,
     focus,
+    // Minimizes a window without giving the keyboard to the one behind it.
+    shrink: (window) => show(window, 7 /* SHOWMINNOACTIVE */),
     // The taskbar has the keyboard for a moment while it moves between apps.
     passing(window) {
       const name = Buffer.alloc(64);

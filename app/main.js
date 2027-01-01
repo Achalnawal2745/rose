@@ -507,6 +507,10 @@ const guard = new Guard({
   scrollChanged: scrollCheck(nativeImage),
   smallChange,
   multiple,
+  longest: () => {
+    const { width, height } = shared().bounds;
+    return Math.max(width, height);
+  },
   bounds: () => {
     if (
       compositor ||
@@ -1418,7 +1422,10 @@ async function show({ listen = true } = {}) {
       const target = await wayland.target(signal).catch((error) => ({ error }));
       if (signal.aborted || bar.isDestroyed()) return;
       previous = target;
-    } else previous = driver.active?.();
+    } else {
+      const win = driver.active?.();
+      if (!presence?.holds(win)) previous = win;
+    }
   }
   bar.show();
   bar.focus();
@@ -1511,6 +1518,7 @@ async function release() {
   let window;
   const forced = letGo(bar, previous, (target) => {
     window = driver.focus?.(target) ? target : undefined;
+    return window;
   });
   return { forced, window };
 }
@@ -4189,7 +4197,13 @@ else
         refreshSettings();
         presence.refresh();
       });
-    presence = new Presence({ state: presenceState, choose, open: show, tr });
+    presence = new Presence({
+      state: presenceState,
+      choose,
+      open: show,
+      tr,
+      shrink: driver.shrink,
+    });
     applyPresence();
     if (!waylandOnly) updates.schedule(config.automaticUpdates);
     // macOS activates the app on its first launch. That must not reveal a

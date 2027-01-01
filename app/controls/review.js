@@ -108,6 +108,14 @@ function patchMatches(old, current, step, ignore = [], area) {
 }
 
 const besideArea = { width: 360, height: 108 };
+function litUp(size, click) {
+  const { width, height } = size;
+  const scale = Math.min(1, Math.max(width, height) / (click.longest || 1));
+  return around(size, click, {
+    width: Math.round(besideArea.width * scale),
+    height: Math.round(besideArea.height * scale),
+  });
+}
 function around({ width, height }, { x, y }, patch) {
   const w = Math.min(patch.width, width),
     h = Math.min(patch.height, height);
@@ -136,7 +144,7 @@ function smallChange(old, current, area, except) {
   const top = area ? Math.max(0, Math.floor((area.y * full.height) / 1000) - edge) : 0;
   const own =
     except && Number.isFinite(except.x) && Number.isFinite(except.y)
-      ? around(full, except, besideArea)
+      ? litUp(full, except)
       : null;
   const spared = (x, y) =>
     x >= own.x && y >= own.y && x < own.x + own.width && y < own.y + own.height;
