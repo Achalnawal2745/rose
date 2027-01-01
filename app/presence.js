@@ -159,7 +159,7 @@ class Presence {
     }));
     anchor.setOpacity(0);
     anchor.minimize();
-    anchor.setSkipTaskbar(false);
+    anchor.setSkipTaskbar?.(false);
     // A click on the button brings this window to the front. It has to be small
     // again for the next one, but minimizing gives the keyboard to the window
     // behind it, even after the bar took it. So it only gets small. First,

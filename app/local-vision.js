@@ -323,6 +323,8 @@ class LocalVision {
       }
       let rejected = false,
         lastRan = false,
+        ran = false,
+        unsent = false,
         last,
         retry;
       for (let i = 0; i < 20; i++) {
@@ -400,7 +402,7 @@ class LocalVision {
           throw Error("Invalid model response.");
         if (!steps.length) {
           if (!lastRan && !answer.trim()) {
-            if (last) return this.done("Paused. Ask to continue.");
+            if (ran || unsent) return this.done("Paused. Ask to continue.");
             throw Error("Missing local model response.");
           }
           return this.answer(text, answer);
@@ -434,7 +436,10 @@ class LocalVision {
         }
         const result = await this.act(checked);
         if (signal.aborted) return;
-        lastRan = !/\bnot sent\b/i.test(result || "");
+        const blocked = /\bnot sent\b/i.test(result || "");
+        lastRan = !blocked;
+        if (blocked) unsent = true;
+        else ran = true;
         if (result) messages.push({ role: "user", content: result });
       }
       throw Error("Paused after 20 steps. Ask to continue.");

@@ -607,7 +607,7 @@ class Gemini {
       isDeepStrictEqual(turn.previous, batches);
     if (repeat && turn.skipped) {
       this.turn = null;
-      if (!lost) this.cut = false;
+      this.cut = false;
       clearTimeout(this.timer);
       this.done("Paused a repeated action. Ask to continue.");
       this.renewIfIdle();
